@@ -17,16 +17,8 @@ struct SessionsView: View {
                     ConnectionBanner()
                 }
                 ForEach(client.sortedSessions) { s in
-                    SessionRow(session: s)
+                    SessionListRow(session: s, pendingDelete: $pendingDelete)
                         .tag(s.id)
-                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                            Button(role: .destructive) {
-                                pendingDelete = s.id
-                            } label: {
-                                Label("Beenden", systemImage: "trash")
-                            }
-                            .tint(.red)
-                        }
                 }
             }
             .overlay {
@@ -76,21 +68,6 @@ struct SessionsView: View {
                 NewAgentView { id in selection = id }
             }
         }
-        .confirmationDialog("Session beenden?", isPresented: Binding(
-            get: { pendingDelete != nil },
-            set: { if !$0 { pendingDelete = nil } }
-        ), titleVisibility: .visible) {
-            Button("Beenden", role: .destructive) {
-                if let id = pendingDelete {
-                    Task {
-                        try? await client.stop(id)
-                        pendingDelete = nil
-                    }
-                }
-            }
-        } message: {
-            Text("pi wird heruntergefahren und die Session verschwindet aus der Liste.")
-        }
         .onChange(of: client.sessions.keys.sorted()) { _, ids in
             // Ist die geöffnete Session weg, zurück zur Liste.
             if let selection, !ids.contains(selection) { self.selection = nil }
@@ -128,6 +105,40 @@ struct ConnectionBanner: View {
             }
         }
         .padding(.vertical, 4)
+    }
+}
+
+/// Eine Zeile in der Session-Liste: Swipe nach links → „Beenden“,
+/// Bestätigung direkt an der Zeile als Alert.
+struct SessionListRow: View {
+    @Environment(PiClient.self) private var client
+    let session: SessionState
+    @Binding var pendingDelete: String?
+
+    var body: some View {
+        SessionRow(session: session)
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                Button(role: .destructive) {
+                    pendingDelete = session.id
+                } label: {
+                    Label("Beenden", systemImage: "trash")
+                }
+                .tint(.red)
+            }
+            .alert("Session beenden?", isPresented: Binding(
+                get: { pendingDelete == session.id },
+                set: { if !$0 && pendingDelete == session.id { pendingDelete = nil } }
+            )) {
+                Button("Beenden", role: .destructive) {
+                    Task {
+                        try? await client.stop(session.id)
+                        pendingDelete = nil
+                    }
+                }
+                Button("Abbrechen", role: .cancel) {}
+            } message: {
+                Text("pi wird heruntergefahren und die Session verschwindet aus der Liste.")
+            }
     }
 }
 
