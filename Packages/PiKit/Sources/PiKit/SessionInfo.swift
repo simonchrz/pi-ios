@@ -92,6 +92,17 @@ public struct SessionInfo: Identifiable, Equatable, Sendable {
     public var contextWindow: UInt64
     /// Ein Prozess, der nur Agents startet: keine Session.
     public var startsAgents: Bool
+    /// Der Rechner, auf dem pi läuft (Präfix seines Host-Schlüssels).
+    public var hostID: String
+    /// Wie dieser Prozess einen neuen pi neben sich öffnet ("tmux", "herdr");
+    /// leer, wenn er es nicht kann.
+    public var launcher: String
+    public var launcherLabel: String
+    public var launcherDescription: String
+    /// Warum hier kein Agent starten kann, wenn die Person das beheben kann.
+    public var launcherUnavailable: String
+    /// Der Launch, der diesen Prozess gestartet hat (dessen request_id).
+    public var launchID: String
 
     /// Was die Liste als Titel zeigt.
     public var title: String {
@@ -122,7 +133,11 @@ public struct SessionInfo: Identifiable, Equatable, Sendable {
     }
 
     static func viewID(_ ref: SessionRef) -> String {
-        ref.hostKey.prefix(8).map { String(format: "%02x", $0) }.joined() + "-" + ref.instanceID
+        hostID(ref) + "-" + ref.instanceID
+    }
+
+    static func hostID(_ ref: SessionRef) -> String {
+        ref.hostKey.prefix(8).map { String(format: "%02x", $0) }.joined()
     }
 
     init(entry e: SessionEntry, announcement a: SessionAnnouncement) {
@@ -152,6 +167,12 @@ public struct SessionInfo: Identifiable, Equatable, Sendable {
         contextTokens = a.hasContextTokens ? a.contextTokens : nil
         contextWindow = a.contextWindow
         startsAgents = a.startsAgents
+        hostID = Self.hostID(e.session)
+        launcher = a.launcher
+        launcherLabel = a.launcherLabel
+        launcherDescription = a.launcherDescription
+        launcherUnavailable = a.launcherUnavailable
+        launchID = a.launchID
     }
 
     private static func noticeKind(_ raw: Int) -> NoticeKind? {

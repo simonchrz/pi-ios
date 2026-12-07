@@ -281,6 +281,9 @@ public struct ModelRef: Equatable, Sendable, Hashable {
 
     public var displayName: String { name.isEmpty ? id : name }
 
+    /// Dasselbe Modell, unabhängig vom Anzeigenamen.
+    public func sameModel(as other: ModelRef) -> Bool { provider == other.provider && id == other.id }
+
     init(_ m: Pirc_V1alpha1_Model) {
         provider = m.provider
         id = m.id

@@ -19,11 +19,17 @@ Heimnetz.
 - Liste der laufenden pi-Sessions mit Status, Modell und letzter Meldung
 - Chat mit Live-Streaming: Text, Thinking, Tool-Aufrufe mit Ausgabe und Diffs
 - Prompts senden (nach dem Turn oder sofort als Steer), Turn stoppen
+- Bilder anhängen (Fotos oder Kamera), wenn das Modell Bilder kann
+- Neue Agents starten: neben einem pi in tmux/herdr oder über den Launcher
+  des Rechners (`/pirc launcher on`), Ordner wählen oder eintippen
 - Fragen von pi beantworten (Auswahl, Bestätigung, Eingabe)
 - Modell und Thinking-Level wählen, kompaktieren, neue Session, umbenennen
 
 Nicht enthalten: Push-Benachrichtigungen (laufen bei PiRC über dessen eigenen
-APNs-Gateway), Bilder/Dateien senden, neue Agents starten, Session-Baum.
+APNs-Gateway), Dateien senden, Session-Baum.
+
+Damit die App Bilder anbietet, muss pi wissen, dass das Modell sie kann: in
+`~/.pi/agent/models.json` beim Modell `"input": ["text", "image"]`.
 
 ## Aufbau
 

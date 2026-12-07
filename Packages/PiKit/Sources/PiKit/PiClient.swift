@@ -75,6 +75,13 @@ public final class PiClient {
 
     public private(set) var state: RelayState = .idle
     public private(set) var sessions: [String: SessionState] = [:]
+    /// Prozesse, die nur Agents starten (pi --pirc-launcher): keine Sessions.
+    public private(set) var launchers: [String: SessionState] = [:]
+
+    /// Die Rechner, auf denen Agents laufen oder starten können.
+    public var agentHosts: [AgentHost] {
+        AgentHost.collect(sessions.values.map(\.info) + launchers.values.map(\.info))
+    }
     public private(set) var relayURL: URL?
 
     public var isPaired: Bool { relayURL != nil }
@@ -103,6 +110,9 @@ public final class PiClient {
     /// Die Sessions, deren Events die App will, zuletzt geöffnete zuletzt.
     private var wanted: [String] = []
     private var pending: [String: Pending] = [:]
+    /// Sessions, die ein Launch gestartet hat: launch_id → Session.
+    private var launched: [String: String] = [:]
+    private var launchWaiters: [String: CheckedContinuation<String?, Never>] = [:]
 
     private struct Pending {
         let to: SessionRef
@@ -203,6 +213,7 @@ public final class PiClient {
     private func reset() {
         for s in sessions.values { s.endTask?.cancel() }
         sessions = [:]
+        launchers = [:]
         wanted = []
         listing = nil
         failAllPending("Verbindung getrennt")
@@ -249,11 +260,16 @@ public final class PiClient {
             var seen = Set<String>()
             for e in all { if let id = upsert(e) { seen.insert(id) } }
             for s in sessions.values where !seen.contains(s.id) { endSoon(s) }
+            for l in launchers.values where !seen.contains(l.id) { launchers[l.id] = nil }
         case .sessionUpdated(let u):
             upsert(u.entry)
         case .sessionEnded(let e):
-            if let s = sessions[SessionInfo.viewID(e.session)], s.ref.sessionID == e.session.sessionID {
+            let id = SessionInfo.viewID(e.session)
+            if let s = sessions[id], s.ref.sessionID == e.session.sessionID {
                 endSoon(s)
+            }
+            if let l = launchers[id], l.ref.sessionID == e.session.sessionID {
+                launchers[id] = nil
             }
         case .routed(let r):
             onRouted(r.session, r.payload)
@@ -272,8 +288,17 @@ public final class PiClient {
     private func upsert(_ e: SessionEntry) -> String? {
         guard e.hasSession, let a = try? SessionAnnouncement(serializedBytes: e.payload) else { return nil }
         let info = SessionInfo(entry: e, announcement: a)
-        // Ein Prozess, der nur Agents startet, ist keine Session.
-        guard !info.startsAgents else { return nil }
+        // Ein Prozess, der nur Agents startet, ist keine Session: für "Neuer Agent" merken.
+        if info.startsAgents {
+            if let l = launchers[info.id] {
+                l.info = info
+                l.ref = e.session
+            } else {
+                launchers[info.id] = SessionState(info: info, ref: e.session)
+            }
+            return info.id
+        }
+        if !info.launchID.isEmpty { noteLaunched(info.launchID, session: info.id) }
 
         guard let s = sessions[info.id] else {
             let s = SessionState(info: info, ref: e.session)
@@ -358,8 +383,10 @@ public final class PiClient {
                 if s.imagesCheckedFor == .some(model) { s.imagesCheckedFor = nil }
                 return
             }
-            let current = answer.current ?? model
-            s.acceptsImages = answer.models.first { $0.model == current }?.images
+            // current kann fehlen; dann das Modell der Ankündigung. Verglichen
+            // nach Provider und ID, der Anzeigename kann abweichen.
+            guard let current = answer.current ?? model else { return }
+            s.acceptsImages = answer.models.first { $0.model.sameModel(as: current) }?.images
         }
     }
 
@@ -484,7 +511,9 @@ public final class PiClient {
     /// Schickt einen Request und wirft, wenn die Antwort ein Error ist.
     private func ask(_ id: String, _ name: String, requestID: String = UUID().uuidString,
                      _ make: (String) -> SessionMessage.OneOf_Body) async throws -> SessionMessage {
-        guard let s = sessions[id] else { throw PiError(code: .sessionGone, message: "Die Session gibt es nicht mehr.") }
+        guard let s = sessions[id] ?? launchers[id] else {
+            throw PiError(code: .sessionGone, message: "Die Session gibt es nicht mehr.")
+        }
         guard s.info.takes(name) else {
             throw PiError(code: .invalid, message: "Die pi-Extension dieser Session (\(s.info.extensionVersion)) kann das nicht. Bitte aktualisieren.")
         }
@@ -651,6 +680,91 @@ public final class PiClient {
             case .dismissed: a.value = .dismissed(true)
             }
             return .answer(a)
+        }
+    }
+}
+
+// MARK: - Neue Agents
+
+extension PiClient {
+    /// So lange wartet der Start auf den neuen pi, nachdem der Launcher lief.
+    static let launchTimeout: Duration = .seconds(30)
+
+    /// Ordner für einen neuen Agent auf `host`: die der laufenden Sessions,
+    /// dann die gespeicherter Sessions (ListPastSessions), neueste zuerst.
+    public func folders(on host: AgentHost) async -> [String] {
+        var folders = host.liveFolders
+        guard let target = host.targetID,
+              let reply = try? await ask(target, "list_past_sessions", { rid in
+                  var l = Pirc_V1alpha1_ListPastSessions()
+                  l.requestID = rid
+                  l.allFolders = true
+                  return .listPastSessions(l)
+              }),
+              case .pastSessions(let past) = reply.body
+        else { return folders }
+        for p in past.sessions.sorted(by: { $0.modifiedAt.dateOrNil ?? .distantPast > $1.modifiedAt.dateOrNil ?? .distantPast })
+        where !p.cwd.isEmpty && !folders.contains(p.cwd) {
+            folders.append(p.cwd)
+        }
+        return folders
+    }
+
+    /// Ob `path` auf `host` ein Ordner ist, in dem ein Agent starten kann.
+    /// Wirft mit pis Begründung ("no such folder: …"), wenn nicht.
+    public func checkFolder(_ path: String, on host: AgentHost) async throws {
+        guard let target = host.targetID else { throw Self.cannotLaunch(host) }
+        _ = try await ask(target, "check_folder") { rid in
+            var c = Pirc_V1alpha1_CheckFolder()
+            c.requestID = rid
+            c.path = path
+            return .checkFolder(c)
+        }
+    }
+
+    /// Startet einen neuen pi in `folder` auf `host` und gibt die ID seiner
+    /// Session zurück, sobald er sich meldet. `name` benennt das tmux-Fenster
+    /// bzw. den herdr-Tab und wird der Name der Session.
+    public func launch(in folder: String, name: String, on host: AgentHost) async throws -> String {
+        guard let target = host.targetID else { throw Self.cannotLaunch(host) }
+        let requestID = UUID().uuidString
+        _ = try await ask(target, "launch", requestID: requestID) { rid in
+            var l = Pirc_V1alpha1_Launch()
+            l.requestID = rid
+            l.cwd = folder
+            l.name = name
+            return .launch(l)
+        }
+        guard let id = await waitForLaunch(requestID) else {
+            throw PiError(code: .timeout, message: "Der Agent wurde gestartet, hat sich aber nicht gemeldet. Läuft pi im neuen Fenster?")
+        }
+        let trimmed = name.trimmingCharacters(in: .whitespaces)
+        if !trimmed.isEmpty, let s = sessions[id], s.info.name.isEmpty, s.info.takes("rename") {
+            try? await rename(id, to: trimmed)
+        }
+        return id
+    }
+
+    private static func cannotLaunch(_ host: AgentHost) -> PiError {
+        PiError(code: .invalid, message: host.unavailableReason.isEmpty
+            ? "Auf \(host.name) kann gerade kein Agent starten."
+            : host.unavailableReason)
+    }
+
+    func noteLaunched(_ launchID: String, session id: String) {
+        launched[launchID] = id
+        if launched.count > 32 { launched.removeValue(forKey: launched.keys.first!) }
+        launchWaiters.removeValue(forKey: launchID)?.resume(returning: id)
+    }
+
+    private func waitForLaunch(_ requestID: String) async -> String? {
+        if let id = launched[requestID] { return id }
+        return await withCheckedContinuation { c in
+            launchWaiters[requestID] = c
+            Task { [weak self] in
+                try? await Task.sleep(for: Self.launchTimeout)
+                self?.launchWaiters.removeValue(forKey: requestID)?.resume(returning: nil)
+            }
         }
     }
 }

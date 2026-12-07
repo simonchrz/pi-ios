@@ -21,6 +21,7 @@
 		93F280D78A3AD64819406D20 /* PairView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0F09C97E00F5EA6817068998 /* PairView.swift */; };
 		948C6A652917E02F63A96912 /* RootView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 45EC746F7AD06B050E17B4A5 /* RootView.swift */; };
 		C7016EF8CFA760FC5E8E3DB9 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = BB62F5CCFCCF592E38885480 /* Assets.xcassets */; };
+		E4FA8EFDA389DE599BC99F41 /* NewAgentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23B5C8B3646A3EA851224440 /* NewAgentView.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -28,6 +29,7 @@
 		0675F6819538B3568AF82530 /* PiApp.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = PiApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		0F09C97E00F5EA6817068998 /* PairView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairView.swift; sourceTree = "<group>"; };
 		238DB4601A7B8D7F10822BAC /* ChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatView.swift; sourceTree = "<group>"; };
+		23B5C8B3646A3EA851224440 /* NewAgentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NewAgentView.swift; sourceTree = "<group>"; };
 		25A738FE14095E4B8A8E25BC /* MarkdownText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownText.swift; sourceTree = "<group>"; };
 		45EC746F7AD06B050E17B4A5 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
 		5DD19221F965A72DF4F9779B /* SessionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionsView.swift; sourceTree = "<group>"; };
@@ -62,6 +64,7 @@
 				9BEF876C062085A2C4BFF75D /* Composer.swift */,
 				25A738FE14095E4B8A8E25BC /* MarkdownText.swift */,
 				72202E9C56FB9622A26DBD60 /* ModelPickerView.swift */,
+				23B5C8B3646A3EA851224440 /* NewAgentView.swift */,
 				0F09C97E00F5EA6817068998 /* PairView.swift */,
 				7A9A2B756BD0DAC7B8266603 /* QuestionCard.swift */,
 				EE06EF2CE6C176D61B31DE3E /* RevealingText.swift */,
@@ -189,6 +192,7 @@
 				2D39A367C94B9DC43DC797D1 /* Composer.swift in Sources */,
 				05EADD523B9A89AC34411962 /* MarkdownText.swift in Sources */,
 				477A97D091EE9E4536CE89F6 /* ModelPickerView.swift in Sources */,
+				E4FA8EFDA389DE599BC99F41 /* NewAgentView.swift in Sources */,
 				93F280D78A3AD64819406D20 /* PairView.swift in Sources */,
 				4D9D7BF3BA1CF37969C68328 /* PiApp.swift in Sources */,
 				7C57E28F74DA3A05A4F09925 /* QuestionCard.swift in Sources */,

@@ -6,6 +6,7 @@ struct SessionsView: View {
     @Environment(PiClient.self) private var client
     @State private var selection: String?
     @State private var showSettings = false
+    @State private var showNewAgent = false
 
     var body: some View {
         NavigationSplitView {
@@ -20,17 +21,32 @@ struct SessionsView: View {
             }
             .overlay {
                 if client.state.isReady && client.sessions.isEmpty {
-                    ContentUnavailableView(
-                        "Keine pi-Session",
-                        systemImage: "terminal",
-                        description: Text("Starte pi auf dem Mac mit der PiRC-Extension.")
-                    )
+                    if let host = client.agentHosts.first(where: \.canLaunch) {
+                        ContentUnavailableView {
+                            Label("Keine Agents", systemImage: "terminal")
+                        } description: {
+                            Text("Auf \(host.name) läuft gerade kein pi.")
+                        } actions: {
+                            Button("Agent starten", systemImage: "plus") { showNewAgent = true }
+                                .buttonStyle(.borderedProminent)
+                        }
+                    } else {
+                        ContentUnavailableView(
+                            "Keine pi-Session",
+                            systemImage: "terminal",
+                            description: Text("Starte pi auf dem Mac mit der PiRC-Extension.")
+                        )
+                    }
                 }
             }
             .navigationTitle("pi")
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItem(placement: .topBarLeading) {
                     Button("Einstellungen", systemImage: "gearshape") { showSettings = true }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Neuer Agent", systemImage: "plus") { showNewAgent = true }
+                        .disabled(!client.state.isReady || client.agentHosts.isEmpty)
                 }
             }
             .refreshable { client.reconnectNow() }
@@ -44,6 +60,11 @@ struct SessionsView: View {
         }
         .sheet(isPresented: $showSettings) {
             NavigationStack { SettingsView() }
+        }
+        .sheet(isPresented: $showNewAgent) {
+            NavigationStack {
+                NewAgentView { id in selection = id }
+            }
         }
         .onChange(of: client.sessions.keys.sorted()) { _, ids in
             // Ist die geöffnete Session weg, zurück zur Liste.

@@ -76,16 +76,32 @@ final class FakeRelay: WebSocketConnector, @unchecked Sendable {
     var promptImages: [[Pirc_V1alpha1_Image]] = []
     /// Ob das Modell der Session laut ListModels Bilder annimmt.
     var modelTakesImages = true
+    /// Ein Launcher-Prozess (pi --pirc-launcher) auf demselben Rechner.
+    var withLauncher = false
+    /// Ob die Session selbst neben sich starten kann (tmux).
+    var sessionLaunches = false
+    var launches: [Pirc_V1alpha1_Launch] = []
+    var launchedTo: [String] = []
     private var nonce = Data()
     private var clientKey = Data()
     private var seq: UInt64 = 5
 
-    var ref: Pirc_V1alpha1_SessionRef {
+    var ref: Pirc_V1alpha1_SessionRef { ref(session: "s1", instance: "i1") }
+
+    func ref(session: String, instance: String) -> Pirc_V1alpha1_SessionRef {
         var r = Pirc_V1alpha1_SessionRef()
         r.hostKey = hostKey
-        r.sessionID = "s1"
-        r.instanceID = "i1"
+        r.sessionID = session
+        r.instanceID = instance
         return r
+    }
+
+    func entry(_ a: Pirc_V1alpha1_SessionAnnouncement, _ r: Pirc_V1alpha1_SessionRef) -> Pirc_V1alpha1_SessionEntry {
+        var e = Pirc_V1alpha1_SessionEntry()
+        e.session = r
+        e.hostLabel = "macbook"
+        e.payload = try! a.serializedBytes()
+        return e
     }
 
     func connect(to url: URL, maxMessageBytes: Int) -> WebSocket {
@@ -100,9 +116,9 @@ final class FakeRelay: WebSocketConnector, @unchecked Sendable {
         return f
     }
 
-    private func routed(_ m: Pirc_V1alpha1_SessionMessage) -> Pirc_V1alpha1_Frame {
+    private func routed(_ m: Pirc_V1alpha1_SessionMessage, from: Pirc_V1alpha1_SessionRef? = nil) -> Pirc_V1alpha1_Frame {
         var r = Pirc_V1alpha1_Routed()
-        r.session = ref
+        r.session = from ?? ref
         r.payload = try! m.serializedBytes()
         return frame(.routed(r))
     }
@@ -146,16 +162,73 @@ final class FakeRelay: WebSocketConnector, @unchecked Sendable {
             a.requests = ["prompt", "abort", "history_request", "list_models"]
             a.model.provider = "ollama"
             a.model.id = "qwen"
-            var e = Pirc_V1alpha1_SessionEntry()
-            e.session = ref
-            e.hostLabel = "macbook"
-            e.payload = try! a.serializedBytes()
+            if sessionLaunches {
+                a.requests += ["launch", "check_folder", "list_past_sessions"]
+                a.launcher = "tmux"
+                a.launcherLabel = "neues tmux-Fenster"
+            } else {
+                a.launcherUnavailable = "pi läuft nicht in tmux"
+            }
             var l = Pirc_V1alpha1_SessionList()
-            l.sessions = [e]
+            l.sessions = [entry(a, ref)]
+            if withLauncher {
+                var la = Pirc_V1alpha1_SessionAnnouncement()
+                la.startsAgents = true
+                la.requests = ["launch", "list_past_sessions", "check_folder"]
+                la.launcher = "tmux"
+                la.launcherLabel = "neue tmux-Session"
+                la.launcherDescription = "ein Fenster in tmux-Session pirc"
+                l.sessions.append(entry(la, ref(session: "", instance: "l1")))
+            }
             socket.push(frame(.sessionList(l)))
         case .routed(let r):
             let m = try! Pirc_V1alpha1_SessionMessage(serializedBytes: r.payload)
+            func reply(_ body: Pirc_V1alpha1_SessionMessage.OneOf_Body) {
+                var out = Pirc_V1alpha1_SessionMessage()
+                out.body = body
+                socket.push(routed(out, from: r.session))
+            }
             switch m.body {
+            case .launch(let l):
+                launches.append(l)
+                launchedTo.append(r.session.instanceID)
+                var acc = Pirc_V1alpha1_Accepted()
+                acc.requestID = l.requestID
+                reply(.accepted(acc))
+                // Der neue pi meldet sich mit der request_id als launch_id.
+                var a = Pirc_V1alpha1_SessionAnnouncement()
+                a.cwd = l.cwd
+                a.launchID = l.requestID
+                a.requests = ["prompt", "history_request", "rename"]
+                var u = Pirc_V1alpha1_SessionUpdated()
+                u.entry = entry(a, ref(session: "s2", instance: "i2"))
+                socket.push(frame(.sessionUpdated(u)))
+            case .checkFolder(let c):
+                if c.path == "~/src/app" {
+                    var acc = Pirc_V1alpha1_Accepted()
+                    acc.requestID = c.requestID
+                    reply(.accepted(acc))
+                } else {
+                    var e = Pirc_V1alpha1_Error()
+                    e.code = .init(rawValue: 4)!
+                    e.message = "no such folder: \(c.path)"
+                    e.requestID = c.requestID
+                    reply(.error(e))
+                }
+            case .listPastSessions(let lp):
+                var past = Pirc_V1alpha1_PastSessions()
+                past.requestID = lp.requestID
+                for (i, cwd) in ["/Users/simon/src/alt", "/Users/simon/src/neu", "/Users/simon/src/app"].enumerated() {
+                    var p = Pirc_V1alpha1_PastSession()
+                    p.cwd = cwd
+                    p.modifiedAt = .init(date: Date(timeIntervalSince1970: Double(1000 + i)))
+                    past.sessions.append(p)
+                }
+                reply(.pastSessions(past))
+            case .rename(let rn):
+                var acc = Pirc_V1alpha1_Accepted()
+                acc.requestID = rn.requestID
+                reply(.accepted(acc))
             case .historyRequest(let h):
                 var u = Pirc_V1alpha1_UserMessage()
                 u.text = "erste Frage"
