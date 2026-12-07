@@ -35,6 +35,9 @@ struct Composer: View {
     @State private var showPhotos = false
     @State private var showCamera = false
     @State private var showFileImporter = false
+    /// Ob das Anhängen-Auswahlmenü offen ist; die Zwischenablage wird
+    /// erst dann gelesen, nicht schon beim Zeichnen des Chats.
+    @State private var showAttach = false
 
     /// Ein angehängtes Bild: das Original, verkleinert wird beim Senden.
     struct Attachment: Identifiable {
@@ -104,6 +107,31 @@ struct Composer: View {
             if case .success(let url) = result {
                 loadFile(url)
             }
+        }
+        .confirmationDialog("Anhängen", isPresented: $showAttach, titleVisibility: .visible) {
+            attachOptions
+        } message: {
+            if imagesUnsupported {
+                Text("Das aktuelle Modell kann keine Bilder lesen.")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var attachOptions: some View {
+        if !imagesUnsupported {
+            Button("Fotos") { showPhotos = true }
+            if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                Button("Kamera") { showCamera = true }
+            }
+        }
+        if let image = clipboardImage {
+            Button("Screenshot einfügen") { add(camera: image) }
+        }
+        if acceptsFiles {
+            Button("Datei") { showFileImporter = true }
+        } else {
+            Button("Datei") {}.disabled(true)
         }
     }
 
@@ -215,23 +243,8 @@ struct Composer: View {
     }
 
     private var attachMenu: some View {
-        Menu {
-            if imagesUnsupported {
-                Text("Das aktuelle Modell kann keine Bilder lesen.")
-            } else {
-                Button("Fotos", systemImage: "photo.on.rectangle") { showPhotos = true }
-                if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                    Button("Kamera", systemImage: "camera") { showCamera = true }
-                }
-            }
-            if let image = clipboardImage {
-                Button("Screenshot einfügen", systemImage: "square.and.arrow.down") { add(camera: image) }
-            }
-            if acceptsFiles {
-                Button("Datei", systemImage: "doc") { showFileImporter = true }
-            } else {
-                Text("Diese pi-Extension kann keine Dateien anhängen.")
-            }
+        Button {
+            showAttach = true
         } label: {
             Image(systemName: "plus.circle.fill")
                 .font(.system(size: 30))
