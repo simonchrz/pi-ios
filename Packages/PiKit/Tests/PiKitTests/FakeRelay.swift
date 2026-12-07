@@ -82,6 +82,13 @@ final class FakeRelay: WebSocketConnector, @unchecked Sendable {
     var sessionLaunches = false
     var launches: [Pirc_V1alpha1_Launch] = []
     var launchedTo: [String] = []
+    /// Weitere Requests, die die Session annimmt.
+    var extraRequests: [String] = []
+    /// Was ListCommands liefert: Name und Herkunft (1 Extension, 2 Prompt, 3 Skill).
+    var commandList: [(String, Int)] = []
+    var listCommandsCalls = 0
+    var compacts: [String] = []
+    var reloads = 0
     private var nonce = Data()
     private var clientKey = Data()
     private var seq: UInt64 = 5
@@ -108,6 +115,24 @@ final class FakeRelay: WebSocketConnector, @unchecked Sendable {
         let s = FakeSocket { [weak self] socket, data in self?.handle(socket, data) }
         lock.withLock { sockets.append(s) }
         return s
+    }
+
+    /// Die Ankündigung der Test-Session.
+    func announcement() -> Pirc_V1alpha1_SessionAnnouncement {
+        var a = Pirc_V1alpha1_SessionAnnouncement()
+        a.name = "Test"
+        a.cwd = "/Users/simon/src/app"
+        a.requests = ["prompt", "abort", "history_request", "list_models"] + extraRequests
+        a.model.provider = "ollama"
+        a.model.id = "qwen"
+        if sessionLaunches {
+            a.requests += ["launch", "check_folder", "list_past_sessions"]
+            a.launcher = "tmux"
+            a.launcherLabel = "neues tmux-Fenster"
+        } else {
+            a.launcherUnavailable = "pi läuft nicht in tmux"
+        }
+        return a
     }
 
     private func frame(_ body: Pirc_V1alpha1_Frame.OneOf_Body) -> Pirc_V1alpha1_Frame {
@@ -156,21 +181,8 @@ final class FakeRelay: WebSocketConnector, @unchecked Sendable {
             w.maxFrameBytes = 16 << 20
             socket.push(frame(.welcome(w)))
         case .subscribeSessions:
-            var a = Pirc_V1alpha1_SessionAnnouncement()
-            a.name = "Test"
-            a.cwd = "/Users/simon/src/app"
-            a.requests = ["prompt", "abort", "history_request", "list_models"]
-            a.model.provider = "ollama"
-            a.model.id = "qwen"
-            if sessionLaunches {
-                a.requests += ["launch", "check_folder", "list_past_sessions"]
-                a.launcher = "tmux"
-                a.launcherLabel = "neues tmux-Fenster"
-            } else {
-                a.launcherUnavailable = "pi läuft nicht in tmux"
-            }
             var l = Pirc_V1alpha1_SessionList()
-            l.sessions = [entry(a, ref)]
+            l.sessions = [entry(announcement(), ref)]
             if withLauncher {
                 var la = Pirc_V1alpha1_SessionAnnouncement()
                 la.startsAgents = true
@@ -278,6 +290,42 @@ final class FakeRelay: WebSocketConnector, @unchecked Sendable {
                 var accMsg = Pirc_V1alpha1_SessionMessage()
                 accMsg.body = .accepted(acc)
                 socket.push(routed(accMsg))
+            case .listCommands(let lc):
+                listCommandsCalls += 1
+                var c = Pirc_V1alpha1_Commands()
+                c.requestID = lc.requestID
+                c.commands = commandList.map { name, source in
+                    var info = Pirc_V1alpha1_CommandInfo()
+                    info.name = name
+                    info.description_p = "Beschreibung von \(name)"
+                    info.source = .init(rawValue: source) ?? .init()
+                    return info
+                }
+                reply(.commands(c))
+            case .compact(let c):
+                compacts.append(c.instructions)
+                var acc = Pirc_V1alpha1_Accepted()
+                acc.requestID = c.requestID
+                reply(.accepted(acc))
+            case .reload(let rl):
+                reloads += 1
+                var acc = Pirc_V1alpha1_Accepted()
+                acc.requestID = rl.requestID
+                reply(.accepted(acc))
+                // Nach dem Reload: neue Befehle, die Session wird neu angekündigt.
+                commandList.append(("neu", 2))
+                var u = Pirc_V1alpha1_SessionUpdated()
+                u.entry = entry(announcement(), ref)
+                socket.push(frame(.sessionUpdated(u)))
+            case .statsRequest(let sr):
+                var st = Pirc_V1alpha1_Stats()
+                st.requestID = sr.requestID
+                st.total.inputTokens = 1000
+                st.total.outputTokens = 200
+                st.total.cost = 0.5
+                st.contextTokens = 3000
+                st.contextWindow = 12000
+                reply(.stats(st))
             case .abort(let a):
                 var e = Pirc_V1alpha1_Error()
                 e.code = .init(rawValue: 8)!

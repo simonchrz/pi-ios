@@ -24,6 +24,10 @@ Heimnetz.
   des Rechners (`/pirc launcher on`), Ordner wählen oder eintippen
 - Fragen von pi beantworten (Auswahl, Bestätigung, Eingabe)
 - Modell und Thinking-Level wählen, kompaktieren, neue Session, umbenennen
+- Slash-Befehle mit Vorschlagsliste: pis eigene (`/compact`, `/new`, `/model`,
+  `/thinking`, `/name`, `/reload`, `/clone`, `/resume`, `/tree`, `/stats`,
+  `/quit`) und die der Session (Extensions, Prompt-Templates, Skills);
+  Abzweigen per langem Druck auf eine eigene Nachricht
 
 Nicht enthalten: Push-Benachrichtigungen (laufen bei PiRC über dessen eigenen
 APNs-Gateway), Dateien senden, Session-Baum.

@@ -120,3 +120,55 @@ private func eventually(_ what: String, _ condition: () -> Bool) async throws {
         #expect(try store.read("device-key") == nil)
     }
 }
+
+@MainActor
+@Suite struct SlashCommandClientTests {
+    let relayURL = URL(string: "ws://relay.test:8443/v1alpha1")!
+
+    @Test func loadsCommandsOnOpenAndAgainAfterReload() async throws {
+        let relay = FakeRelay()
+        relay.extraRequests = ["list_commands", "reload", "compact", "stats_request"]
+        relay.commandList = [("review", 1), ("skill:pdf", 3)]
+        let client = PiClient(store: MemoryStore(), connector: relay, deviceLabel: "test")
+        try client.pair(with: JoinLink(relay: relayURL, token: "tok"))
+        try await eventually("Session gelistet") { client.sessions.count == 1 }
+        let session = try #require(client.sortedSessions.first)
+        #expect(session.commands == nil)
+
+        client.open(session.id)
+        try await eventually("Befehle geladen") { session.commands != nil }
+        #expect(session.commands?.map(\.name) == ["review", "skill:pdf"])
+        #expect(session.commands?.map(\.origin) == [.extension, .skill])
+        // Erneutes Öffnen holt sie nicht noch einmal.
+        client.open(session.id)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(relay.listCommandsCalls == 1)
+
+        try await client.reload(session.id)
+        try await eventually("Befehle nach Reload") { session.commands?.map(\.name) == ["review", "skill:pdf", "neu"] }
+        #expect(relay.reloads == 1)
+        #expect(relay.listCommandsCalls == 2)
+
+        try await client.compact(session.id, instructions: "kurz")
+        #expect(relay.compacts == ["kurz"])
+
+        let stats = try await client.stats(session.id)
+        #expect(stats.totalTokens == 1200)
+        #expect(stats.contextUse == 0.25)
+        client.disconnect()
+    }
+
+    @Test func noCommandsFromSessionsThatCannotList() async throws {
+        let relay = FakeRelay()
+        let client = PiClient(store: MemoryStore(), connector: relay, deviceLabel: "test")
+        try client.pair(with: JoinLink(relay: relayURL, token: "tok"))
+        try await eventually("Session gelistet") { client.sessions.count == 1 }
+        let session = try #require(client.sortedSessions.first)
+        client.open(session.id)
+        try await eventually("History geladen") { !session.chat.loading }
+        #expect(session.commands == nil)
+        #expect(relay.listCommandsCalls == 0)
+        await #expect(throws: PiError.self) { try await client.reload(session.id) }
+        client.disconnect()
+    }
+}

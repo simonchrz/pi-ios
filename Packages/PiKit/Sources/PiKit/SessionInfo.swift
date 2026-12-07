@@ -194,6 +194,13 @@ public struct ModelChoice: Identifiable, Equatable, Sendable {
 
     public var id: String { model.provider + "/" + model.id }
 
+    init(model: ModelRef, reasoning: Bool, contextWindow: UInt64, images: Bool) {
+        self.model = model
+        self.reasoning = reasoning
+        self.contextWindow = contextWindow
+        self.images = images
+    }
+
     init(_ m: Pirc_V1alpha1_ModelInfo) {
         model = ModelRef(m.model)
         reasoning = m.reasoning

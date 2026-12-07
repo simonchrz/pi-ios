@@ -50,8 +50,8 @@ struct UserBubble: View {
                     Label(a.name, systemImage: "doc").font(.caption)
                 }
                 if !text.isEmpty {
+                    // Kein textSelection: das Kontextmenü bietet Kopieren und Abzweigen.
                     Text(text)
-                        .textSelection(.enabled)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
                         .background(Color.accentColor.opacity(pending ? 0.5 : 0.9), in: .rect(cornerRadius: 16))

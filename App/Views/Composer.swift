@@ -13,8 +13,18 @@ struct Composer: View {
     let acceptsImages: Bool?
     /// Gehört dem Chat, damit ein Tipp in den Verlauf die Tastatur schließt.
     var focus: FocusState<ChatFocus?>.Binding
+    /// Gehört dem Chat, damit er Text wieder anbieten kann (Abzweigen).
+    @Binding var text: String
+    /// Die Slash-Befehle, die die Session gerade annimmt.
+    let commands: [SlashCommand]
+    /// Die Befehle der Session aus ListCommands; nil, solange unbekannt.
+    let sessionCommands: [SlashCommand]?
+    /// Welche Requests die Session annimmt.
+    let takes: (String) -> Bool
+    /// Führt einen eingebauten Befehl aus.
+    let onCommand: (SlashAction) -> Void
     @Environment(PiClient.self) private var client
-    @State private var text = ""
+    @State private var refusal: Refusal?
     @State private var sending = false
     @State private var attachments: [Attachment] = []
     @State private var pickerItems: [PhotosPickerItem] = []
@@ -30,6 +40,18 @@ struct Composer: View {
 
     static let maxAttachments = 10
 
+    /// Ein Befehl, der so nicht geht, mit dem Text, der sonst gesendet würde.
+    struct Refusal {
+        let message: String
+        let text: String
+        let delivery: PiClient.Delivery
+    }
+
+    private var suggestions: [SlashCommand] {
+        guard attachments.isEmpty, focus.wrappedValue == .composer else { return [] }
+        return SlashCommands.suggestions(for: text, in: commands)
+    }
+
     private var canSend: Bool {
         (!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty)
             && !sending && client.state.isReady
@@ -37,11 +59,25 @@ struct Composer: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
+            let shown = suggestions
+            if !shown.isEmpty {
+                CommandSuggestions(commands: shown) { command in
+                    text = "/\(command.name) "
+                }
+            }
             if !attachments.isEmpty { thumbnails }
             inputRow
         }
         .padding(.horizontal)
         .padding(.vertical, 8)
+        .animation(.snappy(duration: 0.2), value: suggestions.map(\.id))
+        .alert("Befehl nicht gesendet", isPresented: Binding(get: { refusal != nil }, set: { if !$0 { refusal = nil } }),
+               presenting: refusal) { r in
+            Button("Als Text senden") { sendText(r.text, images: [], delivery: r.delivery) }
+            Button("OK", role: .cancel) {}
+        } message: { r in
+            Text(r.message)
+        }
         .photosPicker(isPresented: $showPhotos, selection: $pickerItems,
                       maxSelectionCount: Self.maxAttachments - attachments.count,
                       selectionBehavior: .ordered, matching: .images)
@@ -169,6 +205,30 @@ struct Composer: View {
         let prompt = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let sent = attachments
         guard !prompt.isEmpty || !sent.isEmpty else { return }
+        switch SlashCommands.parse(prompt, remote: sessionCommands, takes: takes) {
+        case .text:
+            sendText(prompt, images: sent, delivery: delivery)
+        case .action(.prompt(let command)):
+            // Befehl einer Extension, ein Prompt-Template oder ein Skill.
+            sendText(command, images: sent, delivery: delivery)
+        case .action(let action):
+            guard sent.isEmpty else {
+                refusal = Refusal(message: "Bilder lassen sich nicht mit einem Befehl senden.", text: prompt, delivery: delivery)
+                return
+            }
+            text = ""
+            focus.wrappedValue = nil
+            onCommand(action)
+        case .refused(let why):
+            guard sent.isEmpty else {
+                sendText(prompt, images: sent, delivery: delivery)
+                return
+            }
+            refusal = Refusal(message: why, text: prompt, delivery: delivery)
+        }
+    }
+
+    private func sendText(_ prompt: String, images sent: [Attachment], delivery: PiClient.Delivery) {
         text = ""
         attachments = []
         sending = true
@@ -189,6 +249,58 @@ struct Composer: View {
                 onError(error.localizedDescription)
             }
         }
+    }
+}
+
+/// Die Befehle, die zum Getippten passen, über dem Eingabefeld.
+struct CommandSuggestions: View {
+    let commands: [SlashCommand]
+    let onPick: (SlashCommand) -> Void
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(commands) { c in
+                    Button { onPick(c) } label: { row(c) }
+                        .buttonStyle(.plain)
+                    if c.id != commands.last?.id { Divider().padding(.leading, 12) }
+                }
+            }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(maxHeight: 232)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(.background, in: .rect(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).stroke(.quaternary))
+        .transition(.move(edge: .bottom).combined(with: .opacity))
+    }
+
+    private func row(_ c: SlashCommand) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text("/" + c.name).font(.body.monospaced()).foregroundStyle(.primary)
+                    if !c.argumentHint.isEmpty {
+                        Text(c.argumentHint).font(.caption.monospaced()).foregroundStyle(.tertiary).lineLimit(1)
+                    }
+                }
+                if !c.description.isEmpty {
+                    Text(c.description).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                }
+            }
+            Spacer(minLength: 4)
+            Text(c.origin.label)
+                .font(.caption2.weight(.medium))
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(.quaternary, in: .capsule)
+                .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 8)
+        .contentShape(.rect)
+        .accessibilityElement(children: .combine)
+        .accessibilityHint("Übernimmt den Befehl ins Eingabefeld")
     }
 }
 

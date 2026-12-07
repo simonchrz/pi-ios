@@ -36,10 +36,16 @@ public final class SessionState: Identifiable {
     public internal(set) var chat = Chat()
     /// Ob das aktuelle Modell Bilder annimmt; nil, solange unbekannt.
     public internal(set) var acceptsImages: Bool?
+    /// Die Befehle aus ListCommands; nil, solange unbekannt.
+    public internal(set) var commands: [SlashCommand]?
 
     @ObservationIgnored var ref: SessionRef
     /// Für welches Modell acceptsImages gilt oder gerade erfragt wird.
     @ObservationIgnored var imagesCheckedFor: ModelRef??
+    /// Für welche pi-Session `commands` gilt oder gerade geholt wird.
+    @ObservationIgnored var commandsFor: String?
+    /// Ein Reload läuft: die nächste Ankündigung bringt neue Befehle.
+    @ObservationIgnored var reloadPending = false
     /// Mit welcher Session dieser Verbindung zuletzt Attach gesendet wurde.
     @ObservationIgnored var attachedRef: SessionRef?
     /// Das letzte angewandte Event; nil, bis die History da ist.
@@ -66,6 +72,8 @@ public final class PiClient {
     static let endGrace: Duration = .seconds(3)
     /// So lange wartet ein Request auf seine Antwort.
     static let requestTimeout: Duration = .seconds(45)
+    /// So lange darf, was pi zusammenfassen lässt, dauern (Compact, Tree).
+    static let longTimeout: Duration = .seconds(600)
     /// So viele Einträge holt die History.
     static let historyLimit: UInt32 = 200
     /// So viele Sessions bleiben gleichzeitig verbunden.
@@ -307,6 +315,10 @@ public final class PiClient {
             return info.id
         }
 
+        if s.reloadPending {
+            s.reloadPending = false
+            s.commandsFor = nil
+        }
         let back = s.endTask != nil
         s.endTask?.cancel()
         s.endTask = nil
@@ -323,6 +335,8 @@ public final class PiClient {
             s.lastSeq = nil
             s.buffered = nil
             s.historyID = nil
+            s.commands = nil
+            s.commandsFor = nil
             if wanted.contains(s.id) { attach(s) }
         } else {
             s.ref = e.session
@@ -332,6 +346,7 @@ public final class PiClient {
                 attach(s)
             }
         }
+        if wanted.last == s.id, state.isReady { loadCommands(s) }
         return info.id
     }
 
@@ -363,6 +378,7 @@ public final class PiClient {
         }
         guard let s = sessions[id], state.isReady else { return }
         checkImages(s)
+        loadCommands(s)
         if s.attachedRef == nil || !(s.attachedRef!.sameSession(as: s.ref)) {
             attach(s)
         } else if s.lastSeq == nil, s.historyID == nil {
@@ -387,6 +403,23 @@ public final class PiClient {
             // nach Provider und ID, der Anzeigename kann abweichen.
             guard let current = answer.current ?? model else { return }
             s.acceptsImages = answer.models.first { $0.model.sameModel(as: current) }?.images
+        }
+    }
+
+    /// Holt die Befehle der Session (ListCommands), einmal je pi-Session und
+    /// nach jedem Reload.
+    private func loadCommands(_ s: SessionState) {
+        let session = s.ref.sessionID
+        guard s.commandsFor != session, s.info.takes("list_commands"), !s.info.requests.isEmpty else { return }
+        s.commandsFor = session
+        Task {
+            let list = try? await commands(s.id)
+            guard sessions[s.id] === s, s.ref.sessionID == session else { return }
+            if let list {
+                s.commands = list
+            } else if s.commandsFor == session {
+                s.commandsFor = nil
+            }
         }
     }
 
@@ -483,7 +516,8 @@ public final class PiClient {
 
     // MARK: - Requests
 
-    private func request(_ s: SessionState, _ body: SessionMessage.OneOf_Body, requestID: String) async -> SessionMessage {
+    private func request(_ s: SessionState, _ body: SessionMessage.OneOf_Body, requestID: String,
+                         timeout limit: Duration = requestTimeout) async -> SessionMessage {
         var m = SessionMessage()
         m.requestID = requestID
         m.body = body
@@ -500,7 +534,7 @@ public final class PiClient {
                 return
             }
             let timeout = Task { [weak self] in
-                try? await Task.sleep(for: Self.requestTimeout)
+                try? await Task.sleep(for: limit)
                 guard !Task.isCancelled, let self, let p = self.pending.removeValue(forKey: requestID) else { return }
                 p.continuation.resume(returning: Self.errorReply(requestID, .timeout, "Keine Antwort von pi."))
             }
@@ -509,7 +543,8 @@ public final class PiClient {
     }
 
     /// Schickt einen Request und wirft, wenn die Antwort ein Error ist.
-    private func ask(_ id: String, _ name: String, requestID: String = UUID().uuidString,
+    func ask(_ id: String, _ name: String, requestID: String = UUID().uuidString,
+                     timeout: Duration = requestTimeout,
                      _ make: (String) -> SessionMessage.OneOf_Body) async throws -> SessionMessage {
         guard let s = sessions[id] ?? launchers[id] else {
             throw PiError(code: .sessionGone, message: "Die Session gibt es nicht mehr.")
@@ -518,7 +553,7 @@ public final class PiClient {
             throw PiError(code: .invalid, message: "Die pi-Extension dieser Session (\(s.info.extensionVersion)) kann das nicht. Bitte aktualisieren.")
         }
         guard state.isReady else { throw PiError.notConnected() }
-        let reply = await request(s, make(requestID), requestID: requestID)
+        let reply = await request(s, make(requestID), requestID: requestID, timeout: timeout)
         if case .error(let e) = reply.body { throw PiError(code: e.code, message: e.message) }
         return reply
     }
@@ -635,10 +670,13 @@ public final class PiClient {
         }
     }
 
-    public func compact(_ id: String) async throws {
-        _ = try await ask(id, "compact") { rid in
+    /// Kompaktiert den Kontext; kann Minuten dauern. Die Ankündigung zeigt
+    /// solange `compacting`.
+    public func compact(_ id: String, instructions: String = "") async throws {
+        _ = try await ask(id, "compact", timeout: Self.longTimeout) { rid in
             var c = Pirc_V1alpha1_Compact()
             c.requestID = rid
+            c.instructions = instructions
             return .compact(c)
         }
     }

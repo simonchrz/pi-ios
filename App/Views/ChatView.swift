@@ -1,5 +1,6 @@
 import PiKit
 import SwiftUI
+import UIKit
 
 /// Welches Eingabefeld im Chat die Tastatur hat.
 enum ChatFocus: Hashable {
@@ -13,6 +14,10 @@ struct ChatView: View {
     @Environment(PiClient.self) private var client
     @State private var error: String?
     @State private var showModels = false
+    @State private var sheet: ChatSheet?
+    @State private var confirmQuit = false
+    @State private var toast: Toast?
+    @State private var draft = ""
     @State private var renaming = false
     @State private var newName = ""
     @State private var position = ScrollPosition(edge: .bottom)
@@ -44,7 +49,12 @@ struct ChatView: View {
                         .frame(maxWidth: .infinity)
                 }
                 ForEach(session.chat.items) { item in
-                    ChatItemView(item: item).equatable()
+                    if case .user(let text, _, _, _) = item.content {
+                        ChatItemView(item: item).equatable()
+                            .contextMenu { userMenu(item, text: text, info: info) }
+                    } else {
+                        ChatItemView(item: item).equatable()
+                    }
                 }
                 if info.working, !(session.chat.items.last.map(isStreaming) ?? false) {
                     HStack(spacing: 8) {
@@ -98,6 +108,17 @@ struct ChatView: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
+                if info.compacting {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text("Kontext wird kompaktiert…")
+                    }
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 6)
+                    .transition(.opacity)
+                }
                 if let ui = session.chat.extensionUI, !ui.statuses.isEmpty {
                     StatusLine(ui: ui)
                 }
@@ -105,7 +126,10 @@ struct ChatView: View {
                     QuestionCard(question: q, sessionID: sessionID, onError: { error = $0 }, focus: $focus)
                 }
                 Composer(sessionID: sessionID, working: info.working, onError: { error = $0 },
-                         acceptsImages: session.acceptsImages, focus: $focus)
+                         acceptsImages: session.acceptsImages, focus: $focus, text: $draft,
+                         commands: SlashCommands.available(remote: session.commands, takes: info.takes),
+                         sessionCommands: session.commands, takes: info.takes,
+                         onCommand: { perform($0, info: info) })
             }
             .background(.bar)
         }
@@ -120,8 +144,40 @@ struct ChatView: View {
             }
             ToolbarItem(placement: .topBarTrailing) { actions(info) }
         }
+        .animation(.default, value: info.compacting)
+        .overlay(alignment: .top) {
+            if let toast {
+                ToastView(toast: toast)
+                    .padding(.top, 8)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                    .task(id: toast.id) {
+                        try? await Task.sleep(for: .seconds(2.5))
+                        withAnimation { if self.toast?.id == toast.id { self.toast = nil } }
+                    }
+                    .onTapGesture { withAnimation { self.toast = nil } }
+            }
+        }
         .sheet(isPresented: $showModels) {
             NavigationStack { ModelPickerView(sessionID: sessionID) }
+        }
+        .sheet(item: $sheet) { which in
+            NavigationStack {
+                switch which {
+                case .resume:
+                    ResumeView(sessionID: sessionID) { show("Session fortgesetzt") }
+                case .tree:
+                    TreeView(sessionID: sessionID) { show("Zweig gewechselt") }
+                case .stats:
+                    StatsView(sessionID: sessionID)
+                }
+            }
+        }
+        .confirmationDialog("pi beenden?", isPresented: $confirmQuit, titleVisibility: .visible) {
+            Button("Beenden", role: .destructive) {
+                run("pi beendet") { try await client.stop(sessionID) }
+            }
+        } message: {
+            Text("Der pi-Prozess dieser Session endet, wie mit /quit im Terminal.")
         }
         .alert("Umbenennen", isPresented: $renaming) {
             TextField("Name", text: $newName)
@@ -167,6 +223,13 @@ struct ChatView: View {
                 run { try await client.newSession(sessionID) }
             }
             .disabled(info.working || !info.takes("new_session"))
+            Divider()
+            Button("Statistik", systemImage: "chart.bar") { sheet = .stats }
+                .disabled(!info.takes("stats_request"))
+            Button("Session fortsetzen…", systemImage: "clock.arrow.circlepath") { sheet = .resume }
+                .disabled(!info.takes("list_past_sessions") || !info.takes("resume"))
+            Button("Zweige…", systemImage: "arrow.triangle.branch") { sheet = .tree }
+                .disabled(!info.takes("list_tree") || !info.takes("navigate_tree"))
         } label: {
             Image(systemName: "ellipsis.circle")
         }
@@ -188,10 +251,116 @@ struct ChatView: View {
         }
     }
 
-    private func run(_ action: @escaping () async throws -> Void) {
+    private func run(_ success: String? = nil, _ action: @escaping () async throws -> Void) {
         Task {
-            do { try await action() } catch { self.error = error.localizedDescription }
+            do {
+                try await action()
+                if let success { show(success) }
+            } catch {
+                self.error = error.localizedDescription
+            }
         }
+    }
+
+    private func show(_ message: String, icon: String = "checkmark.circle.fill") {
+        withAnimation { toast = Toast(message: message, icon: icon) }
+    }
+
+    /// Ein Slash-Befehl aus dem Eingabefeld.
+    private func perform(_ action: SlashAction, info: SessionInfo) {
+        switch action {
+        case .compact(let instructions):
+            run("Kontext kompaktiert") { try await client.compact(sessionID, instructions: instructions) }
+        case .newSession:
+            run("Neue Session") { try await client.newSession(sessionID) }
+        case .showModels:
+            showModels = true
+        case .setModel(let query):
+            run { try await setModel(matching: query) }
+        case .thinking(let level):
+            run("Thinking: \(level.label)") { try await client.setThinking(level, for: sessionID) }
+        case .showRename:
+            newName = info.name
+            renaming = true
+        case .rename(let name):
+            run("Umbenannt in „\(name)“") { try await client.rename(sessionID, to: name) }
+        case .reload:
+            run("Neu geladen") { try await client.reload(sessionID) }
+        case .clone:
+            run("Session kopiert") { try await client.clone(sessionID) }
+        case .showResume:
+            sheet = .resume
+        case .showTree:
+            sheet = .tree
+        case .forkHint:
+            show("Zum Abzweigen lange auf eine eigene Nachricht drücken.", icon: "hand.tap")
+        case .showStats:
+            sheet = .stats
+        case .quit:
+            confirmQuit = true
+        case .prompt:
+            // Geht im Eingabefeld als Prompt raus.
+            break
+        }
+    }
+
+    private func setModel(matching query: String) async throws {
+        let (models, _) = try await client.models(sessionID)
+        switch SlashCommands.matchModel(query, in: models) {
+        case .unique(let choice):
+            try await client.setModel(choice.model, for: sessionID)
+            show("Modell: \(choice.model.displayName)")
+        case .none:
+            throw PiError(code: .invalid, message: "Kein Modell passt zu „\(query)“. /model zeigt alle.")
+        case .ambiguous(let hits):
+            let names = hits.prefix(5).map(\.id).joined(separator: "\n")
+            let more = hits.count > 5 ? "\n…" : ""
+            throw PiError(code: .invalid, message: "Mehrere Modelle passen zu „\(query)“:\n\(names)\(more)")
+        }
+    }
+
+    @ViewBuilder private func userMenu(_ item: ChatItem, text: String, info: SessionInfo) -> some View {
+        if !text.isEmpty {
+            Button("Kopieren", systemImage: "doc.on.doc") { UIPasteboard.general.string = text }
+        }
+        if let entry = item.entryID, info.takes("fork") {
+            Button("Ab hier abzweigen", systemImage: "arrow.triangle.branch") {
+                run("Abgezweigt: die Nachricht steht wieder im Eingabefeld") {
+                    try await client.fork(at: entry, in: sessionID)
+                    draft = text
+                    focus = .composer
+                }
+            }
+            .disabled(info.working)
+        }
+    }
+}
+
+/// Die Sheets des Chats, die Slash-Befehle und das Menü öffnen.
+enum ChatSheet: String, Identifiable {
+    case resume, tree, stats
+    var id: String { rawValue }
+}
+
+/// Eine kurze Rückmeldung oben im Chat.
+struct Toast: Equatable {
+    let id = UUID()
+    let message: String
+    let icon: String
+}
+
+struct ToastView: View {
+    let toast: Toast
+
+    var body: some View {
+        Label(toast.message, systemImage: toast.icon)
+            .font(.footnote.weight(.medium))
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+            .background(.regularMaterial, in: .capsule)
+            .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
+            .padding(.horizontal)
+            .accessibilityAddTraits(.isStaticText)
     }
 }
 
