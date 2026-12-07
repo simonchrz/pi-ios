@@ -14,6 +14,16 @@ struct SettingsView: View {
                 Button("Neu verbinden") { client.reconnectNow() }
             }
             Section {
+                LabeledContent("Relay", value: client.relaySoftware.isEmpty ? "–" : client.relaySoftware)
+                LabeledContent("App", value: client.appVersion)
+                LabeledContent("Protokoll", value: "v1alpha1")
+                LabeledContent("Größter Frame", value: frameText)
+            } header: {
+                Text("Diagnose")
+            } footer: {
+                Text("Hilft zu verstehen, warum eine Verbindung nicht klappt: Relay und App reden hier direkt übereinander.")
+            }
+            Section {
                 Text(client.publicKeyText)
                     .font(.footnote.monospaced())
                     .textSelection(.enabled)
@@ -44,6 +54,12 @@ struct SettingsView: View {
                 }
             }
         }
+    }
+
+    private var frameText: String {
+        let bytes = client.maxFrameBytes
+        guard bytes > 0 else { return "–" }
+        return ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .binary)
     }
 
     private var statusText: String {

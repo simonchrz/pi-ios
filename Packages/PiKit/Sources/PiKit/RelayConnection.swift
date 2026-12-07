@@ -51,6 +51,9 @@ final class RelayConnection {
     /// Der größte Frame, den das Relay annimmt (Welcome); 0 bis zum ersten Login.
     private(set) var maxFrameBytes = 0
 
+    /// Software und Version des Relays (Welcome); leer bis zum ersten Login.
+    private(set) var relaySoftware = ""
+
     private(set) var state: RelayState = .idle {
         didSet { if state != oldValue { onState(state) } }
     }
@@ -169,6 +172,7 @@ final class RelayConnection {
             throw Self.unexpected(welcome, expected: "Welcome")
         }
         maxFrameBytes = Int(w.maxFrameBytes)
+        relaySoftware = w.software
         if w.maxFrameBytes > 0 { options.maxMessageBytes = max(options.maxMessageBytes, Int(w.maxFrameBytes) + 1024) }
         if usedToken != nil {
             token = nil

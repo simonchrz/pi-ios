@@ -99,8 +99,8 @@ struct CodeBlock: View {
                 Text(language).font(.caption2).foregroundStyle(.secondary)
             }
             ScrollView(.horizontal, showsIndicators: false) {
-                MarkdownBlockView.fading(AttributedString(code),
-                                         before: fresh?.before.flatMap(\.codeText).map(AttributedString.init),
+                MarkdownBlockView.fading(highlighted(code),
+                                         before: fresh?.before.flatMap(\.codeText).map(highlighted),
                                          fresh: fresh)
                     .font(.footnote.monospaced())
                     .fixedSize(horizontal: true, vertical: false)
@@ -109,5 +109,20 @@ struct CodeBlock: View {
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 8))
+    }
+
+    /// Der Code mit Farben: Schlüsselwörter, Strings, Kommentare, Zahlen.
+    private func highlighted(_ text: String) -> AttributedString {
+        var attributed = AttributedString(text)
+        for token in SyntaxHighlighter.tokens(in: text, language: language) {
+            guard let range = Range(token.range, in: attributed) else { continue }
+            switch token.kind {
+            case .keyword: attributed[range].foregroundColor = .accentColor
+            case .string: attributed[range].foregroundColor = .init(red: 0.85, green: 0.35, blue: 0.25)
+            case .comment: attributed[range].foregroundColor = .secondary
+            case .number: attributed[range].foregroundColor = .init(red: 0.7, green: 0.45, blue: 0.85)
+            }
+        }
+        return attributed
     }
 }

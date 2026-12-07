@@ -98,6 +98,18 @@ public final class PiClient {
     /// in `RegisteredKey.publicKey` ankommt.
     public var publicKeyData: Data { key?.publicKey ?? Data() }
 
+    // MARK: Diagnose
+
+    /// Software und Version des Relays (aus dem Welcome); leer, bis die
+    /// Verbindung Established ist.
+    public var relaySoftware: String { connection?.relaySoftware ?? "" }
+    /// Der größte Frame, den das Relay annimmt, in Bytes; 0 bis zum Login.
+    public var maxFrameBytes: Int { connection?.maxFrameBytes ?? 0 }
+    /// Die Version dieser App aus ihrer Info.plist.
+    public var appVersion: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "–"
+    }
+
     // MARK: Relay-Verwaltung
 
     /// Rechner, die auf eine Freigabe warten, älteste zuerst.
