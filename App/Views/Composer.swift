@@ -125,8 +125,11 @@ struct Composer: View {
                 Button("Kamera") { showCamera = true }
             }
         }
-        if let image = clipboardImage {
-            Button("Screenshot einfügen") { add(camera: image) }
+        if !imagesUnsupported {
+            // Die Zwischenablage wird erst beim Antippen gelesen, nicht
+            // beim Zeichnen des Dialogs — sonst poppt ständig der
+            // iOS-Hinweis "pi eingesetzt aus …".
+            Button("Screenshot einfügen") { pasteScreenshot() }
         }
         if acceptsFiles {
             Button("Datei") { showFileImporter = true }
@@ -232,6 +235,16 @@ struct Composer: View {
     }
 
     private var imagesUnsupported: Bool { acceptsImages == false }
+
+    /// Liest die Zwischenablage erst hier, bei Antippen, und meldet
+    /// freundlich, wenn kein Bild dort liegt.
+    private func pasteScreenshot() {
+        if let image = clipboardImage {
+            add(camera: image)
+        } else {
+            onError("Kein Bild in der Zwischenablage.")
+        }
+    }
 
     /// Ein Bild aus der Zwischenablage (Screenshot), falls dort eines liegt.
     private var clipboardImage: UIImage? {

@@ -7,6 +7,8 @@ struct SessionsView: View {
     @State private var selection: String?
     @State private var showSettings = false
     @State private var showNewAgent = false
+    /// Session, deren Löschen (Beenden) gerade bestätigt wird.
+    @State private var pendingDelete: String?
 
     var body: some View {
         NavigationSplitView {
@@ -17,6 +19,14 @@ struct SessionsView: View {
                 ForEach(client.sortedSessions) { s in
                     SessionRow(session: s)
                         .tag(s.id)
+                        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                            Button(role: .destructive) {
+                                pendingDelete = s.id
+                            } label: {
+                                Label("Beenden", systemImage: "trash")
+                            }
+                            .tint(.red)
+                        }
                 }
             }
             .overlay {
@@ -65,6 +75,21 @@ struct SessionsView: View {
             NavigationStack {
                 NewAgentView { id in selection = id }
             }
+        }
+        .confirmationDialog("Session beenden?", isPresented: Binding(
+            get: { pendingDelete != nil },
+            set: { if !$0 { pendingDelete = nil } }
+        ), titleVisibility: .visible) {
+            Button("Beenden", role: .destructive) {
+                if let id = pendingDelete {
+                    Task {
+                        try? await client.stop(id)
+                        pendingDelete = nil
+                    }
+                }
+            }
+        } message: {
+            Text("pi wird heruntergefahren und die Session verschwindet aus der Liste.")
         }
         .onChange(of: client.sessions.keys.sorted()) { _, ids in
             // Ist die geöffnete Session weg, zurück zur Liste.
