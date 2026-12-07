@@ -21,6 +21,23 @@ public enum ThinkingLevel: Int, CaseIterable, Identifiable, Sendable {
     var proto: Pirc_V1alpha1_ThinkingLevel { .init(rawValue: rawValue) ?? .init() }
 }
 
+/// Eine Antwortoption eines Fragebogens (QuestionnaireItem.options).
+public struct QuestionnaireOptionInfo: Equatable, Sendable {
+    public var label: String
+    public var detail: String
+}
+
+/// Eine Frage eines Fragebogens (Question.items).
+public struct QuestionnaireItemInfo: Equatable, Sendable, Identifiable {
+    public var id: Int
+    /// Kurzes Label für die Frage.
+    public var header: String
+    public var question: String
+    public var options: [QuestionnaireOptionInfo]
+    /// Mehrere Antworten erlaubt.
+    public var multiSelect: Bool
+}
+
 /// Eine Frage, die eine Extension in pis Terminal zeigt und auf die Person wartet.
 public struct SessionQuestion: Identifiable, Equatable, Sendable {
     public enum Kind: Equatable, Sendable { case select, confirm, input, editor, custom, questionnaire, unknown }
@@ -31,6 +48,8 @@ public struct SessionQuestion: Identifiable, Equatable, Sendable {
     public var message: String
     public var options: [String]
     public var placeholder: String
+    /// Die Fragen eines Fragebogens, in ihrer Reihenfolge; sonst leer.
+    public var items: [QuestionnaireItemInfo]
     /// Ob die App sie beantworten kann (sonst nur im Terminal).
     public var answerable: Bool
 
@@ -49,8 +68,16 @@ public struct SessionQuestion: Identifiable, Equatable, Sendable {
         message = q.message
         options = q.options
         placeholder = q.placeholder
-        // Fragebögen beantwortet diese App (noch) nicht.
-        answerable = q.answerable && kind != .questionnaire
+        items = q.items.enumerated().map { i, item in
+            QuestionnaireItemInfo(
+                id: i,
+                header: item.header,
+                question: item.question,
+                options: item.options.map { QuestionnaireOptionInfo(label: $0.label, detail: $0.description_p) },
+                multiSelect: item.multiSelect
+            )
+        }
+        answerable = q.answerable
     }
 }
 

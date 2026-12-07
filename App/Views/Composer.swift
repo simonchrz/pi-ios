@@ -2,6 +2,7 @@ import PhotosUI
 import PiKit
 import SwiftUI
 import UIKit
+import UniformTypeIdentifiers
 
 /// Eingabe für Prompts. Läuft pi gerade, wird der Prompt nach dem Turn
 /// ausgeführt; über das Menü des Senden-Knopfs unterbricht er stattdessen.
@@ -21,21 +22,33 @@ struct Composer: View {
     let sessionCommands: [SlashCommand]?
     /// Welche Requests die Session annimmt.
     let takes: (String) -> Bool
+    /// Ob die Session Dateien als Anhänge annimmt (attachment_chunk).
+    let acceptsFiles: Bool
     /// Führt einen eingebauten Befehl aus.
     let onCommand: (SlashAction) -> Void
     @Environment(PiClient.self) private var client
     @State private var refusal: Refusal?
     @State private var sending = false
     @State private var attachments: [Attachment] = []
+    @State private var files: [FileAttachment] = []
     @State private var pickerItems: [PhotosPickerItem] = []
     @State private var showPhotos = false
     @State private var showCamera = false
+    @State private var showFileImporter = false
 
     /// Ein angehängtes Bild: das Original, verkleinert wird beim Senden.
     struct Attachment: Identifiable {
         let id = UUID()
         let data: Data
         let thumbnail: UIImage
+    }
+
+    /// Eine angehängte Datei; ihre Bytes gehen als AttachmentChunks.
+    struct FileAttachment: Identifiable {
+        let id = UUID()
+        let name: String
+        let mimeType: String
+        let data: Data
     }
 
     static let maxAttachments = 10
@@ -53,7 +66,7 @@ struct Composer: View {
     }
 
     private var canSend: Bool {
-        (!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty)
+        (!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty || !files.isEmpty)
             && !sending && client.state.isReady
     }
 
@@ -66,6 +79,7 @@ struct Composer: View {
                 }
             }
             if !attachments.isEmpty { thumbnails }
+            if !files.isEmpty { fileRows }
             inputRow
         }
         .padding(.horizontal)
@@ -73,7 +87,7 @@ struct Composer: View {
         .animation(.snappy(duration: 0.2), value: suggestions.map(\.id))
         .alert("Befehl nicht gesendet", isPresented: Binding(get: { refusal != nil }, set: { if !$0 { refusal = nil } }),
                presenting: refusal) { r in
-            Button("Als Text senden") { sendText(r.text, images: [], delivery: r.delivery) }
+            Button("Als Text senden") { sendText(r.text, images: [], files: [], delivery: r.delivery) }
             Button("OK", role: .cancel) {}
         } message: { r in
             Text(r.message)
@@ -85,6 +99,11 @@ struct Composer: View {
         .fullScreenCover(isPresented: $showCamera) {
             CameraPicker { image in add(camera: image) }
                 .ignoresSafeArea()
+        }
+        .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.item]) { result in
+            if case .success(let url) = result {
+                loadFile(url)
+            }
         }
     }
 
@@ -113,6 +132,37 @@ struct Composer: View {
             }
             .padding(.top, 4)
         }
+    }
+
+    private var fileRows: some View {
+        VStack(spacing: 6) {
+            ForEach(files) { f in
+                HStack(spacing: 8) {
+                    Image(systemName: "doc.fill")
+                        .foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(f.name).font(.footnote).lineLimit(1)
+                        Text(byteCount(f.data.count)).font(.caption2).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 4)
+                    Button {
+                        files.removeAll { $0.id == f.id }
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                            .symbolRenderingMode(.palette)
+                            .foregroundStyle(.secondary, .quaternary)
+                    }
+                    .accessibilityLabel("Datei entfernen")
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 10))
+            }
+        }
+    }
+
+    private func byteCount(_ bytes: Int) -> String {
+        ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
     }
 
     private var inputRow: some View {
@@ -155,6 +205,15 @@ struct Composer: View {
 
     private var imagesUnsupported: Bool { acceptsImages == false }
 
+    /// Ein Bild aus der Zwischenablage (Screenshot), falls dort eines liegt.
+    private var clipboardImage: UIImage? {
+        guard !imagesUnsupported else { return nil }
+        let board = UIPasteboard.general
+        if let image = board.image { return image }
+        guard let images = board.images, let first = images.first else { return nil }
+        return first
+    }
+
     private var attachMenu: some View {
         Menu {
             if imagesUnsupported {
@@ -165,13 +224,21 @@ struct Composer: View {
                     Button("Kamera", systemImage: "camera") { showCamera = true }
                 }
             }
+            if let image = clipboardImage {
+                Button("Screenshot einfügen", systemImage: "square.and.arrow.down") { add(camera: image) }
+            }
+            if acceptsFiles {
+                Button("Datei", systemImage: "doc") { showFileImporter = true }
+            } else {
+                Text("Diese pi-Extension kann keine Dateien anhängen.")
+            }
         } label: {
             Image(systemName: "plus.circle.fill")
                 .font(.system(size: 30))
                 .foregroundStyle(imagesUnsupported ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
         }
         .disabled(attachments.count >= Self.maxAttachments || sending)
-        .accessibilityLabel(imagesUnsupported ? "Bilder anhängen (Modell kann keine Bilder)" : "Bilder anhängen")
+        .accessibilityLabel("Anhänge")
     }
 
     private func load(_ items: [PhotosPickerItem]) {
@@ -197,6 +264,22 @@ struct Composer: View {
         attachments.append(Attachment(data: data, thumbnail: image.preparingThumbnail(of: CGSize(width: 192, height: 192)) ?? image))
     }
 
+    private func loadFile(_ url: URL) {
+        // Der Dateizugriff braucht die Sicherheitsfreigabe des Pickers.
+        guard url.startAccessingSecurityScopedResource() else {
+            onError("Die Datei ließ sich nicht lesen.")
+            return
+        }
+        defer { url.stopAccessingSecurityScopedResource() }
+        do {
+            let data = try Data(contentsOf: url)
+            let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
+            files.append(FileAttachment(name: url.lastPathComponent, mimeType: mime, data: data))
+        } catch {
+            onError("Die Datei ließ sich nicht lesen.")
+        }
+    }
+
     private static func thumbnail(_ data: Data) async -> UIImage? {
         await UIImage(data: data)?.byPreparingThumbnail(ofSize: CGSize(width: 192, height: 192))
     }
@@ -204,33 +287,35 @@ struct Composer: View {
     private func send(_ delivery: PiClient.Delivery) {
         let prompt = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let sent = attachments
-        guard !prompt.isEmpty || !sent.isEmpty else { return }
+        let sentFiles = files
+        guard !prompt.isEmpty || !sent.isEmpty || !sentFiles.isEmpty else { return }
         switch SlashCommands.parse(prompt, remote: sessionCommands, takes: takes) {
         case .text:
-            sendText(prompt, images: sent, delivery: delivery)
+            sendText(prompt, images: sent, files: sentFiles, delivery: delivery)
         case .action(.prompt(let command)):
             // Befehl einer Extension, ein Prompt-Template oder ein Skill.
-            sendText(command, images: sent, delivery: delivery)
+            sendText(command, images: sent, files: sentFiles, delivery: delivery)
         case .action(let action):
-            guard sent.isEmpty else {
-                refusal = Refusal(message: "Bilder lassen sich nicht mit einem Befehl senden.", text: prompt, delivery: delivery)
+            guard sent.isEmpty, sentFiles.isEmpty else {
+                refusal = Refusal(message: "Bilder und Dateien lassen sich nicht mit einem Befehl senden.", text: prompt, delivery: delivery)
                 return
             }
             text = ""
             focus.wrappedValue = nil
             onCommand(action)
         case .refused(let why):
-            guard sent.isEmpty else {
-                sendText(prompt, images: sent, delivery: delivery)
+            guard sent.isEmpty, sentFiles.isEmpty else {
+                sendText(prompt, images: sent, files: sentFiles, delivery: delivery)
                 return
             }
             refusal = Refusal(message: why, text: prompt, delivery: delivery)
         }
     }
 
-    private func sendText(_ prompt: String, images sent: [Attachment], delivery: PiClient.Delivery) {
+    private func sendText(_ prompt: String, images sent: [Attachment], files sentFiles: [FileAttachment], delivery: PiClient.Delivery) {
         text = ""
         attachments = []
+        files = []
         sending = true
         Task {
             defer { sending = false }
@@ -241,11 +326,13 @@ struct Composer: View {
                 let images = try await Task.detached(priority: .userInitiated) {
                     try ImagePreparer.prepare(originals, limit: limit)
                 }.value
-                try await client.prompt(prompt, images: images, to: sessionID, delivery: delivery)
+                let prepared = sentFiles.map { PreparedFile(name: $0.name, mimeType: $0.mimeType, data: $0.data) }
+                try await client.prompt(prompt, images: images, files: prepared, to: sessionID, delivery: delivery)
             } catch {
-                // Text und Bilder zurückgeben, damit nichts verloren geht.
+                // Text, Bilder und Dateien zurückgeben, damit nichts verloren geht.
                 if text.isEmpty { text = prompt }
                 if attachments.isEmpty { attachments = sent }
+                if files.isEmpty { files = sentFiles }
                 onError(error.localizedDescription)
             }
         }

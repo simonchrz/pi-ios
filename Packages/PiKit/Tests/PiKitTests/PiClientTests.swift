@@ -84,6 +84,77 @@ private func eventually(_ what: String, _ condition: () -> Bool) async throws {
         #expect(images.count == 1)
     }
 
+    @Test func answersQuestionnaire() async throws {
+        let relay = FakeRelay()
+        relay.withQuestionnaire = true
+        let client = PiClient(store: MemoryStore(), connector: relay, deviceLabel: "test")
+        try client.pair(with: JoinLink(relay: relayURL, token: "tok"))
+        try await eventually("Session gelistet") { client.sessions.count == 1 }
+        let session = try #require(client.sortedSessions.first)
+
+        let question = try #require(session.info.questions.first)
+        #expect(question.kind == .questionnaire)
+        #expect(question.answerable)
+        #expect(question.items.map(\.header) == ["Eins", "Zwei"])
+        #expect(question.items[1].multiSelect)
+
+        try await client.answer(question.id, with: .questionnaire([
+            QuestionnaireReply(options: [0]),
+            QuestionnaireReply(options: [1, 0], text: "beide"),
+        ]), in: session.id)
+        let sent = try #require(relay.answers.first)
+        #expect(sent.replies.count == 2)
+        #expect(sent.replies[0].options == [0])
+        #expect(sent.replies[0].text == "")
+        #expect(sent.replies[1].options == [1, 0])
+        #expect(sent.replies[1].text == "beide")
+        client.disconnect()
+    }
+
+    @Test func sendsFilesAsChunksBeforeThePrompt() async throws {
+        let relay = FakeRelay()
+        relay.maxFrameBytes = 256 << 10
+        relay.extraRequests = ["attachment_chunk"]
+        let client = PiClient(store: MemoryStore(), connector: relay, deviceLabel: "test")
+        try client.pair(with: JoinLink(relay: relayURL, token: "tok"))
+        try await eventually("Session gelistet") { client.sessions.count == 1 }
+        let session = try #require(client.sortedSessions.first)
+
+        // Größer als ein Frame: muss in mehreren Chunks unter dem Limit gehen.
+        let file = PreparedFile(name: "notizen.txt", mimeType: "text/plain",
+                                data: Data((0..<400_000).map { UInt8($0 % 251) }))
+        try await client.prompt("liest sich?", files: [file], to: session.id)
+
+        let limit = client.imageByteLimit
+        #expect(limit == (256 << 10) - (64 << 10))
+        #expect(!relay.chunks.isEmpty)
+        #expect(relay.chunks.allSatisfy { $0.data.count <= limit })
+        #expect(relay.chunks.allSatisfy { $0.id == file.id })
+        #expect(relay.chunks.map(\.offset) == stride(from: 0, to: 400_000, by: limit).map { $0 })
+        #expect(relay.chunks.reduce(Data()) { $0 + $1.data } == file.data)
+        let attachment = try #require(relay.promptAttachments.last?.first)
+        #expect(attachment.id == file.id)
+        #expect(attachment.name == "notizen.txt")
+        #expect(attachment.mimeType == "text/plain")
+        #expect(attachment.size == 400_000)
+        client.disconnect()
+    }
+
+    @Test func refusesFilesWithoutAttachmentChunkSupport() async throws {
+        let relay = FakeRelay()
+        let client = PiClient(store: MemoryStore(), connector: relay, deviceLabel: "test")
+        try client.pair(with: JoinLink(relay: relayURL, token: "tok"))
+        try await eventually("Session gelistet") { client.sessions.count == 1 }
+        let session = try #require(client.sortedSessions.first)
+        let file = PreparedFile(name: "x.txt", mimeType: "text/plain", data: Data("hi".utf8))
+        await #expect(throws: PiError.self) {
+            try await client.prompt("anhang", files: [file], to: session.id)
+        }
+        #expect(relay.prompts.isEmpty)
+        #expect(relay.chunks.isEmpty)
+        client.disconnect()
+    }
+
     @Test func modelWithoutImagesIsKnown() async throws {
         let relay = FakeRelay()
         relay.modelTakesImages = false
@@ -155,6 +226,21 @@ private func eventually(_ what: String, _ condition: () -> Bool) async throws {
         let stats = try await client.stats(session.id)
         #expect(stats.totalTokens == 1200)
         #expect(stats.contextUse == 0.25)
+        client.disconnect()
+    }
+
+    @Test func stopsAfterAbortingABusyTurn() async throws {
+        let relay = FakeRelay()
+        relay.extraRequests = ["stop"]
+        relay.busyOnStop = true
+        let client = PiClient(store: MemoryStore(), connector: relay, deviceLabel: "test")
+        try client.pair(with: JoinLink(relay: relayURL, token: "tok"))
+        try await eventually("Session gelistet") { client.sessions.count == 1 }
+        let session = try #require(client.sortedSessions.first)
+
+        // Erster Stop: BUSY; die App bricht erst den Turn ab und stoppt dann.
+        try await client.stop(session.id)
+        #expect(relay.stopCalls == 2)
         client.disconnect()
     }
 

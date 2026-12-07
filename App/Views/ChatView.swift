@@ -48,12 +48,17 @@ struct ChatView: View {
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity)
                 }
-                ForEach(session.chat.items) { item in
-                    if case .user(let text, _, _, _) = item.content {
-                        ChatItemView(item: item).equatable()
-                            .contextMenu { userMenu(item, text: text, info: info) }
-                    } else {
-                        ChatItemView(item: item).equatable()
+                ForEach(rows(of: session.chat.items, working: info.working)) { row in
+                    switch row {
+                    case .item(let item):
+                        if case .user(let text, _, _, _) = item.content {
+                            ChatItemView(item: item).equatable()
+                                .contextMenu { userMenu(item, text: text, info: info) }
+                        } else {
+                            ChatItemView(item: item).equatable()
+                        }
+                    case .toolGroup(let items):
+                        ToolGroupView(items: items)
                     }
                 }
                 if info.working, !(session.chat.items.last.map(isStreaming) ?? false) {
@@ -129,6 +134,7 @@ struct ChatView: View {
                          acceptsImages: session.acceptsImages, focus: $focus, text: $draft,
                          commands: SlashCommands.available(remote: session.commands, takes: info.takes),
                          sessionCommands: session.commands, takes: info.takes,
+                         acceptsFiles: info.requests.contains("attachment_chunk"),
                          onCommand: { perform($0, info: info) })
             }
             .background(.bar)
@@ -219,6 +225,10 @@ struct ChatView: View {
                 run { try await client.compact(sessionID) }
             }
             .disabled(info.working || !info.takes("compact"))
+            Button("Extensions neu laden", systemImage: "arrow.clockwise") {
+                run("Neu geladen") { try await client.reload(sessionID) }
+            }
+            .disabled(info.working || !info.takes("reload"))
             Button("Neue Session", systemImage: "plus.bubble") {
                 run { try await client.newSession(sessionID) }
             }
@@ -230,6 +240,11 @@ struct ChatView: View {
                 .disabled(!info.takes("list_past_sessions") || !info.takes("resume"))
             Button("Zweige…", systemImage: "arrow.triangle.branch") { sheet = .tree }
                 .disabled(!info.takes("list_tree") || !info.takes("navigate_tree"))
+            Divider()
+            Button("Pi beenden", systemImage: "power", role: .destructive) {
+                confirmQuit = true
+            }
+            .disabled(!info.takes("stop"))
         } label: {
             Image(systemName: "ellipsis.circle")
         }
@@ -249,6 +264,64 @@ struct ChatView: View {
         case .tool(_, _, _, let outcome): outcome == nil
         default: false
         }
+    }
+
+    /// Zeilen des Chats: aufeinanderfolgende Tool-Aufrufe einer zusammenhängenden
+    /// Arbeit werden zu einer Gruppe, sonst steht jeder Eintrag allein.
+    private enum Row: Identifiable {
+        case item(ChatItem)
+        case toolGroup([ChatItem])
+
+        var id: String {
+            switch self {
+            case .item(let item): item.id
+            case .toolGroup(let items): "group-\(items.first?.id ?? "")"
+            }
+        }
+    }
+
+    private func rows(of items: [ChatItem], working: Bool) -> [Row] {
+        var out: [Row] = []
+        var group: [ChatItem] = []
+        /// Löst die Gruppe auf. Läuft die Arbeit noch, bleibt der gerade
+        /// laufende Aufruf als eigene Zeile sichtbar.
+        func flush() {
+            var tools = group
+            let calls = tools.reduce(0) { n, item in
+                if case .tool = item.content { n + 1 } else { n }
+            }
+            if working, let last = tools.last,
+               case .tool(_, _, _, let outcome) = last.content, outcome == nil {
+                if calls >= 3 { out.append(.toolGroup(Array(tools.dropLast()))) }
+                out.append(.item(tools.removeLast()))
+            }
+            if !tools.isEmpty {
+                if calls >= 2 { out.append(.toolGroup(tools)) } else { out.append(.item(tools[0])) }
+            }
+            group = []
+        }
+        for item in items {
+            switch item.content {
+            case .tool:
+                group.append(item)
+            case .assistant(let blocks, _, _, _, _, _) where isThinkingOnly(blocks):
+                // Zwischen zwei Tools stört der Gedanke nichts.
+                group.append(item)
+            case .user:
+                flush()
+                out.append(.item(item))
+            default:
+                flush()
+                out.append(.item(item))
+            }
+        }
+        flush()
+        return out
+    }
+
+    /// Ob ein Assistenz-Eintrag nur Gedankensblöcke (kein Antworttext) trägt.
+    private func isThinkingOnly(_ blocks: [ContentBlock]) -> Bool {
+        !blocks.isEmpty && blocks.allSatisfy { $0.kind == .thinking }
     }
 
     private func run(_ success: String? = nil, _ action: @escaping () async throws -> Void) {

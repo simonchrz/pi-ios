@@ -170,8 +170,30 @@ extension PiClient {
         }
     }
 
-    /// Beendet den pi-Prozess.
+    /// Beendet den pi-Prozess. Läuft gerade ein Turn (BUSY), bricht er
+    /// erst den Turn ab und gibt pi kurz Zeit, bevor er erneut stoppt.
     public func stop(_ id: String) async throws {
+        do {
+            try await sendStop(id)
+        } catch let error as PiError where error.code == .busy {
+            try? await abort(id)
+            // Pis Arbeitsstatus wird erst nach dem Abbruch ruhig; ein paar
+            // kurze Versuche, dann mit einer eigenen Meldung durchgehen.
+            var busy = error
+            for _ in 0..<10 {
+                try? await Task.sleep(for: .milliseconds(300))
+                do {
+                    try await sendStop(id)
+                    return
+                } catch let stillBusy as PiError where stillBusy.code == .busy {
+                    busy = stillBusy
+                }
+            }
+            throw PiError(code: .busy, message: busy.message + " — bitte im Terminal abbrechen (Esc).")
+        }
+    }
+
+    private func sendStop(_ id: String) async throws {
         _ = try await ask(id, "stop") { rid in
             var s = Pirc_V1alpha1_Stop()
             s.requestID = rid

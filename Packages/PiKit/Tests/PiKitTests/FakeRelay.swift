@@ -74,8 +74,17 @@ final class FakeRelay: WebSocketConnector, @unchecked Sendable {
     var sockets: [FakeSocket] = []
     var prompts: [String] = []
     var promptImages: [[Pirc_V1alpha1_Image]] = []
+    var promptAttachments: [[Pirc_V1alpha1_Attachment]] = []
+    /// Die Bytes von AttachmentChunks, in Reihenfolge.
+    var chunks: [Pirc_V1alpha1_AttachmentChunk] = []
+    /// Beantwortete Fragebögen.
+    var answers: [Pirc_V1alpha1_QuestionnaireAnswer] = []
     /// Ob das Modell der Session laut ListModels Bilder annimmt.
     var modelTakesImages = true
+    /// Wie groß der größte Frame des Relays ist (Welcome.max_frame_bytes).
+    var maxFrameBytes = 16 << 20
+    /// Ob die Session eine Fragebogen-Frage stellt.
+    var withQuestionnaire = false
     /// Ein Launcher-Prozess (pi --pirc-launcher) auf demselben Rechner.
     var withLauncher = false
     /// Ob die Session selbst neben sich starten kann (tmux).
@@ -89,6 +98,9 @@ final class FakeRelay: WebSocketConnector, @unchecked Sendable {
     var listCommandsCalls = 0
     var compacts: [String] = []
     var reloads = 0
+    /// Ob der erste Stop-Request mit BUSY abgewiesen wird.
+    var busyOnStop = false
+    var stopCalls = 0
     private var nonce = Data()
     private var clientKey = Data()
     private var seq: UInt64 = 5
@@ -125,6 +137,32 @@ final class FakeRelay: WebSocketConnector, @unchecked Sendable {
         a.requests = ["prompt", "abort", "history_request", "list_models"] + extraRequests
         a.model.provider = "ollama"
         a.model.id = "qwen"
+        if withQuestionnaire {
+            a.requests += ["answer"]
+            var q = Pirc_V1alpha1_Question()
+            q.id = "q1"
+            q.kind = .questionnaire
+            q.title = "Zwei Fragen"
+            q.answerable = true
+            var i1 = Pirc_V1alpha1_QuestionnaireItem()
+            i1.header = "Eins"
+            i1.question = "Wie heißt du?"
+            var o1 = Pirc_V1alpha1_QuestionnaireOption()
+            o1.label = "Simon"
+            o1.description_p = "der Besitzer"
+            i1.options = [o1]
+            var i2 = Pirc_V1alpha1_QuestionnaireItem()
+            i2.header = "Zwei"
+            i2.question = "Welche farben?"
+            i2.multiSelect = true
+            i2.options = ["rot", "grün"].map { label in
+                var o = Pirc_V1alpha1_QuestionnaireOption()
+                o.label = label
+                return o
+            }
+            q.items = [i1, i2]
+            a.questions = [q]
+        }
         if sessionLaunches {
             a.requests += ["launch", "check_folder", "list_past_sessions"]
             a.launcher = "tmux"
@@ -178,7 +216,7 @@ final class FakeRelay: WebSocketConnector, @unchecked Sendable {
             registered.insert(clientKey)
             var w = Pirc_V1alpha1_Welcome()
             w.protocolVersion = .init(rawValue: 1)!
-            w.maxFrameBytes = 16 << 20
+            w.maxFrameBytes = UInt32(maxFrameBytes)
             socket.push(frame(.welcome(w)))
         case .subscribeSessions:
             var l = Pirc_V1alpha1_SessionList()
@@ -270,6 +308,7 @@ final class FakeRelay: WebSocketConnector, @unchecked Sendable {
             case .prompt(let p):
                 prompts.append(p.text)
                 promptImages.append(p.images)
+                promptAttachments.append(p.attachments)
                 // Wie die Extension: erst das Event, dann Accepted.
                 seq += 1
                 var u = Pirc_V1alpha1_UserMessage()
@@ -334,6 +373,32 @@ final class FakeRelay: WebSocketConnector, @unchecked Sendable {
                 var reply = Pirc_V1alpha1_SessionMessage()
                 reply.body = .error(e)
                 socket.push(routed(reply))
+            case .attachmentChunk(let c):
+                // Wie die Extension: keine Antwort; das Prompt trägt das Resultat.
+                chunks.append(c)
+            case .answer(let a):
+                if case .questionnaire(let q) = a.value {
+                    answers.append(q)
+                }
+                var acc = Pirc_V1alpha1_Accepted()
+                acc.requestID = a.requestID
+                reply(.accepted(acc))
+            case .stop(let st):
+                stopCalls += 1
+                if busyOnStop {
+                    busyOnStop = false
+                    var e = Pirc_V1alpha1_Error()
+                    e.code = .init(rawValue: 8)! // BUSY
+                    e.message = "pi ist beschaeftigt"
+                    e.requestID = st.requestID
+                    var reply = Pirc_V1alpha1_SessionMessage()
+                    reply.body = .error(e)
+                    socket.push(routed(reply))
+                } else {
+                    var acc = Pirc_V1alpha1_Accepted()
+                    acc.requestID = st.requestID
+                    reply(.accepted(acc))
+                }
             default:
                 break
             }

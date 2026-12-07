@@ -18,11 +18,13 @@ Heimnetz.
 - Koppeln per `pirc://join`-Link (QR-Code scannen oder einfügen)
 - Liste der laufenden pi-Sessions mit Status, Modell und letzter Meldung
 - Chat mit Live-Streaming: Text, Thinking, Tool-Aufrufe mit Ausgabe und Diffs
-- Prompts senden (nach dem Turn oder sofort als Steer), Turn stoppen
+- Prompts senden (nach dem Turn oder sofort als Steer), Turn stoppen; Dateien
+  anhängen, die als Chunks unter dem Frame-Limit gehen (pi muss
+  `attachment_chunk` ankündigen)
 - Bilder anhängen (Fotos oder Kamera), wenn das Modell Bilder kann
 - Neue Agents starten: neben einem pi in tmux/herdr oder über den Launcher
   des Rechners (`/pirc launcher on`), Ordner wählen oder eintippen
-- Fragen von pi beantworten (Auswahl, Bestätigung, Eingabe)
+- Fragen von pi beantworten (Auswahl, Bestätigung, Eingabe, Fragebogen)
 - Modell und Thinking-Level wählen, kompaktieren, neue Session, umbenennen
 - Slash-Befehle mit Vorschlagsliste: pis eigene (`/compact`, `/new`, `/model`,
   `/thinking`, `/name`, `/reload`, `/clone`, `/resume`, `/tree`, `/stats`,
@@ -30,7 +32,9 @@ Heimnetz.
   Abzweigen per langem Druck auf eine eigene Nachricht
 
 Nicht enthalten: Push-Benachrichtigungen (laufen bei PiRC über dessen eigenen
-APNs-Gateway), Dateien senden, Session-Baum.
+APNs-Gateway) und eine echte Baum-Ansicht der Session: das Protokoll nennt
+pro Zweig nur seinen Endpunkt, nicht die Verzweigung, also zeigt /tree die
+Zweige als Liste mit Suche.
 
 Damit die App Bilder anbietet, muss pi wissen, dass das Modell sie kann: in
 `~/.pi/agent/models.json` beim Modell `"input": ["text", "image"]`.

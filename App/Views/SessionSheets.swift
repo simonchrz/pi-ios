@@ -105,21 +105,23 @@ struct TreeView: View {
     @State private var chosen: BranchInfo?
     @State private var switching = false
     @State private var error: String?
+    @State private var search = ""
+
+    /// Der Zweig, auf dem die Session gerade steht.
+    private var current: [BranchInfo] { branches.filter(\.current) }
+    /// Die anderen Zweige, newest first, nach der Suche gefiltert.
+    private var others: [BranchInfo] {
+        let rest = branches.filter { !$0.current }
+        let needle = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !needle.isEmpty else { return rest }
+        return rest.filter {
+            $0.prompt.localizedCaseInsensitiveContains(needle) || $0.last.localizedCaseInsensitiveContains(needle)
+        }
+    }
 
     var body: some View {
-        List {
-            if let error {
-                Text(error).foregroundStyle(.red)
-            }
-            Section {
-                ForEach(branches) { b in
-                    Button { chosen = b } label: { row(b) }
-                        .disabled(b.current || b.leafID.isEmpty || switching)
-                }
-            } footer: {
-                if truncated { Text("Ältere Zweige sind ausgelassen.") }
-            }
-        }
+        branchesList
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Zweige durchsuchen")
         .overlay {
             if loading {
                 ProgressView()
@@ -143,6 +145,33 @@ struct TreeView: View {
             Text("Der aktuelle Zweig bleibt gespeichert. Zusammenfassen lässt pi ihn als Notiz an der neuen Stelle zusammenfassen.")
         }
         .task { await load() }
+    }
+
+    @ViewBuilder private var branchesList: some View {
+        List {
+            if let error {
+                Text(error).foregroundStyle(.red)
+            }
+            if !current.isEmpty {
+                Section {
+                    ForEach(current) { b in row(b).disabled(true) }
+                }
+            }
+            Section("Andere Zweige") {
+                if others.isEmpty, !search.isEmpty {
+                    Text("Kein Zweig passt zur Suche.").foregroundStyle(.secondary)
+                }
+                ForEach(others) { b in
+                    Button { chosen = b } label: { row(b) }
+                        .disabled(b.leafID.isEmpty || switching)
+                }
+                if truncated {
+                    Text("Ältere Zweige sind ausgelassen.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
     }
 
     private func row(_ b: BranchInfo) -> some View {

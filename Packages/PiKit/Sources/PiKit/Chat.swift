@@ -248,9 +248,9 @@ public struct Chat: Equatable, Sendable {
     }
 
     /// Ein lokaler Platzhalter für einen gerade gesendeten Prompt, bis pi ihn bestätigt.
-    mutating func addPending(text: String, images: [ChatImage] = [], requestID: String) {
+    mutating func addPending(text: String, images: [ChatImage] = [], attachments: [ChatAttachment] = [], requestID: String) {
         upsert(ChatItem(id: "r-\(requestID)", entryID: nil, turnID: "", at: Date(),
-                        content: .user(text: text, images: images, attachments: [], requestID: requestID)))
+                        content: .user(text: text, images: images, attachments: attachments, requestID: requestID)))
     }
 
     mutating func removePending(requestID: String) {

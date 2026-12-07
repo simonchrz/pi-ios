@@ -606,15 +606,24 @@ public final class PiClient {
     static let frameReserve = 64 << 10
 
     /// Schickt einen Prompt. Er erscheint sofort im Chat und wird ersetzt,
-    /// sobald pi ihn bestätigt.
-    public func prompt(_ text: String, images: [PreparedImage] = [], to id: String, delivery: Delivery = .followUp) async throws {
+    /// sobald pi ihn bestätigt. `files` gehen vorher als AttachmentChunks.
+    public func prompt(_ text: String, images: [PreparedImage] = [], files: [PreparedFile] = [],
+                       to id: String, delivery: Delivery = .followUp) async throws {
         let size = images.reduce(text.utf8.count) { $0 + $1.data.count }
         if !images.isEmpty, size > imageByteLimit {
             throw ImagePreparationError.tooLarge(bytes: size, limit: imageByteLimit)
         }
+        if !files.isEmpty {
+            guard sessions[id]?.info.requests.contains("attachment_chunk") ?? false else {
+                throw PiError(code: .invalid,
+                             message: "Die pi-Extension dieser Session kann keine Dateien anhängen. Bitte aktualisieren.")
+            }
+        }
         let requestID = UUID().uuidString
-        sessions[id]?.chat.addPending(text: text, images: images.map(\.chatImage), requestID: requestID)
+        sessions[id]?.chat.addPending(text: text, images: images.map(\.chatImage),
+                                      attachments: files.map(\.chatAttachment), requestID: requestID)
         do {
+            for file in files { sendChunks(file, requestID: requestID, to: id) }
             _ = try await ask(id, "prompt", requestID: requestID) { _ in
                 var p = Pirc_V1alpha1_Prompt()
                 p.requestID = requestID
@@ -626,11 +635,47 @@ public final class PiClient {
                     return img
                 }
                 p.delivery = .init(rawValue: delivery == .steer ? 1 : 2) ?? .init()
+                p.attachments = files.map { f in
+                    var a = Pirc_V1alpha1_Attachment()
+                    a.id = f.id
+                    a.name = f.name
+                    a.mimeType = f.effectiveMimeType
+                    a.size = f.size
+                    return a
+                }
                 return .prompt(p)
             }
         } catch {
             sessions[id]?.chat.removePending(requestID: requestID)
             throw error
+        }
+    }
+
+    /// Schickt die Bytes einer Datei als AttachmentChunks, jeder Frame
+    /// höchstens `imageByteLimit` Bytes groß (Relay-Limit abzüglich
+    /// Reserve). Ohne Antwort; das Prompt-Ergebnis trägt das Resultat.
+    private func sendChunks(_ file: PreparedFile, requestID: String, to id: String) {
+        guard let s = sessions[id] else { return }
+        let chunkBytes = max(1, imageByteLimit)
+        var offset: UInt64 = 0
+        while offset < file.size {
+            let end = min(file.size, offset + UInt64(chunkBytes))
+            let start = file.data.startIndex + Int(offset)
+            var c = Pirc_V1alpha1_AttachmentChunk()
+            c.id = file.id
+            c.offset = offset
+            c.data = file.data[start ..< start + Int(end - offset)]
+            var m = SessionMessage()
+            m.requestID = requestID
+            m.body = .attachmentChunk(c)
+            let payload: Data? = try? m.serializedBytes()
+            if let payload {
+                var r = Pirc_V1alpha1_Routed()
+                r.session = s.ref
+                r.payload = payload
+                send(.routed(r))
+            }
+            offset = end
         }
     }
 
@@ -703,6 +748,7 @@ public final class PiClient {
         case confirmed(Bool)
         case text(String)
         case dismissed
+        case questionnaire([QuestionnaireReply])
     }
 
     /// Beantwortet eine Frage, die pi im Terminal zeigt.
@@ -716,9 +762,33 @@ public final class PiClient {
             case .confirmed(let b): a.value = .confirmed(b)
             case .text(let t): a.value = .text(t)
             case .dismissed: a.value = .dismissed(true)
+            case .questionnaire(let replies):
+                var q = Pirc_V1alpha1_QuestionnaireAnswer()
+                q.replies = replies.map { r in
+                    var reply = Pirc_V1alpha1_QuestionnaireReply()
+                    reply.options = r.options.map { UInt32($0) }
+                    reply.text = r.text
+                    reply.note = r.note
+                    return reply
+                }
+                a.value = .questionnaire(q)
             }
             return .answer(a)
         }
+    }
+}
+
+/// Eine Antwort auf eine Frage eines Fragebogens: Options-Indizes, die
+/// eigene Antwort und eine Notiz, jeweils leer für keine.
+public struct QuestionnaireReply: Equatable, Sendable {
+    public var options: [Int]
+    public var text: String
+    public var note: String
+
+    public init(options: [Int] = [], text: String = "", note: String = "") {
+        self.options = options
+        self.text = text
+        self.note = note
     }
 }
 

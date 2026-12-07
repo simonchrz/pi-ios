@@ -123,6 +123,81 @@ struct ThinkingView: View {
     }
 }
 
+/// Aufeinanderfolgende Tool-Aufrufe einer Arbeit, eingeklappt zu einer
+/// Zeile („12 Aufrufe“), ausklappbar wie in der Claude-App.
+struct ToolGroupView: View {
+    let items: [ChatItem]
+    @State private var expanded = false
+
+    private var toolCount: Int {
+        items.reduce(0) { sum, item in
+            if case .tool = item.content { sum + 1 } else { sum }
+        }
+    }
+
+    private var failedCount: Int {
+        items.reduce(0) { sum, item in
+            guard case .tool(_, _, _, let outcome) = item.content, let outcome else { return sum }
+            return sum + ((outcome.isError || (outcome.exitCode ?? 0) != 0) ? 1 : 0)
+        }
+    }
+
+    private var working: Bool {
+        items.contains {
+            if case .tool(_, _, _, let outcome) = $0.content { return outcome == nil } else { return false }
+        }
+    }
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $expanded) {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(items) { item in
+                    ChatItemView(item: item).equatable()
+                }
+            }
+        } label: {
+            HStack(spacing: 8) {
+                if working {
+                    ProgressView().controlSize(.mini)
+                } else if failedCount > 0 {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.red)
+                        .font(.footnote)
+                } else {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(.green)
+                        .font(.footnote)
+                }
+                Text(working ? "Arbeitet…" : "\(toolCount) \(toolCount == 1 ? "Aufruf" : "Aufrufe")")
+                    .font(.footnote.bold())
+                if failedCount > 0 {
+                    Text("\(failedCount) fehlgeschlagen")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                Text(Self.took(items))
+                    .font(.caption2.monospaced())
+                    .foregroundStyle(.tertiary)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(.quaternary.opacity(0.35), in: .rect(cornerRadius: 8))
+    }
+
+    /// Die Dauer der Gruppe: längste Einzelaufruf, wenn alle fertig sind.
+    private static func took(_ items: [ChatItem]) -> String {
+        var total: UInt32 = 0
+        for item in items {
+            if case .tool(_, _, _, let outcome) = item.content, let outcome, let ms = outcome.durationMs {
+                total = max(total, ms)
+            }
+        }
+        return ToolView.took(total)
+    }
+}
+
 struct ToolView: View {
     let name: String
     let arguments: String
