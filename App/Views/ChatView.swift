@@ -9,6 +9,11 @@ struct ChatView: View {
     @State private var showModels = false
     @State private var renaming = false
     @State private var newName = ""
+    @State private var position = ScrollPosition(edge: .bottom)
+    /// Der Chat folgt dem Ende, solange Simon nicht nach oben gescrollt hat.
+    @State private var following = true
+    @State private var atBottom = true
+    @State private var scrolling = false
 
     private var session: SessionState? { client.sessions[sessionID] }
 
@@ -31,7 +36,7 @@ struct ChatView: View {
                         .frame(maxWidth: .infinity)
                 }
                 ForEach(session.chat.items) { item in
-                    ChatItemView(item: item)
+                    ChatItemView(item: item).equatable()
                 }
                 if info.working, !(session.chat.items.last.map(isStreaming) ?? false) {
                     HStack(spacing: 8) {
@@ -44,8 +49,33 @@ struct ChatView: View {
             .padding(.horizontal)
             .padding(.vertical, 12)
         }
+        .scrollPosition($position)
         .defaultScrollAnchor(.bottom, for: .initialOffset)
-        .defaultScrollAnchor(.bottom, for: .sizeChanges)
+        .onScrollGeometryChange(for: Bool.self) { geo in
+            geo.visibleRect.maxY >= geo.contentSize.height + geo.contentInsets.bottom - 48
+        } action: { _, bottom in
+            atBottom = bottom
+            // Nur was Simon selbst scrollt, entscheidet übers Folgen;
+            // wachsender Inhalt allein schiebt das Ende kurz aus dem Bild.
+            if scrolling { following = bottom }
+        }
+        .onScrollPhaseChange { _, phase in
+            scrolling = phase != .idle && phase != .animating
+            if phase == .idle { following = atBottom }
+        }
+        .onScrollGeometryChange(for: CGSize.self) { geo in
+            CGSize(width: geo.containerSize.height, height: geo.contentSize.height)
+        } action: { old, new in
+            // Inhalt wächst (Streaming) oder die Tastatur kommt: unten bleiben.
+            if following, !scrolling, new != old { position.scrollTo(edge: .bottom) }
+        }
+        .onChange(of: session.chat.items.last?.id) { _, _ in
+            // Eigener Prompt: wieder ans Ende, auch wenn vorher nach oben gescrollt.
+            if session.chat.items.last?.isUser == true {
+                following = true
+                withAnimation { position.scrollTo(edge: .bottom) }
+            }
+        }
         .scrollDismissesKeyboard(.interactively)
         .overlay {
             if session.chat.loading && session.chat.items.isEmpty {

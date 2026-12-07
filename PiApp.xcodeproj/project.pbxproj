@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		05EADD523B9A89AC34411962 /* MarkdownText.swift in Sources */ = {isa = PBXBuildFile; fileRef = 25A738FE14095E4B8A8E25BC /* MarkdownText.swift */; };
+		1968B5B3AC8542EBB163FE0D /* RevealingText.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE06EF2CE6C176D61B31DE3E /* RevealingText.swift */; };
 		2D39A367C94B9DC43DC797D1 /* Composer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9BEF876C062085A2C4BFF75D /* Composer.swift */; };
 		30A913AE3C8720478EB21E44 /* SessionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DD19221F965A72DF4F9779B /* SessionsView.swift */; };
 		3FCCBCB2ACBD996DAB6FEB96 /* PiKit in Frameworks */ = {isa = PBXBuildFile; productRef = 35E9CF56D7C449803F56D002 /* PiKit */; };
@@ -38,6 +39,7 @@
 		BB62F5CCFCCF592E38885480 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		C615A48D3FF396BD5FF82B31 /* PiKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = PiKit; path = Packages/PiKit; sourceTree = SOURCE_ROOT; };
 		EA2CC6C8E46FBB7A78B43D43 /* PiApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PiApp.swift; sourceTree = "<group>"; };
+		EE06EF2CE6C176D61B31DE3E /* RevealingText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RevealingText.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -62,6 +64,7 @@
 				72202E9C56FB9622A26DBD60 /* ModelPickerView.swift */,
 				0F09C97E00F5EA6817068998 /* PairView.swift */,
 				7A9A2B756BD0DAC7B8266603 /* QuestionCard.swift */,
+				EE06EF2CE6C176D61B31DE3E /* RevealingText.swift */,
 				45EC746F7AD06B050E17B4A5 /* RootView.swift */,
 				5DD19221F965A72DF4F9779B /* SessionsView.swift */,
 				00926586F63BA9822452DF65 /* SettingsView.swift */,
@@ -189,6 +192,7 @@
 				93F280D78A3AD64819406D20 /* PairView.swift in Sources */,
 				4D9D7BF3BA1CF37969C68328 /* PiApp.swift in Sources */,
 				7C57E28F74DA3A05A4F09925 /* QuestionCard.swift in Sources */,
+				1968B5B3AC8542EBB163FE0D /* RevealingText.swift in Sources */,
 				948C6A652917E02F63A96912 /* RootView.swift in Sources */,
 				30A913AE3C8720478EB21E44 /* SessionsView.swift in Sources */,
 				841D3C381F53E5C9BDBE8177 /* SettingsView.swift in Sources */,

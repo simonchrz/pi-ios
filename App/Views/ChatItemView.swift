@@ -1,7 +1,9 @@
 import PiKit
 import SwiftUI
 
-struct ChatItemView: View {
+/// Ein Eintrag im Chat. Equatable, damit bei einem Delta nur der Eintrag
+/// neu dargestellt wird, der sich geändert hat.
+struct ChatItemView: View, Equatable {
     let item: ChatItem
 
     var body: some View {
@@ -75,7 +77,9 @@ struct AssistantView: View {
                         ThinkingView(text: block.text, streaming: streaming)
                     }
                 case .text:
-                    MarkdownText(text: block.text)
+                    RevealingText(text: block.text, streaming: streaming) { shown in
+                        MarkdownText(text: shown)
+                    }
                 }
             }
             if stop == .aborted {
@@ -102,11 +106,13 @@ struct ThinkingView: View {
 
     var body: some View {
         DisclosureGroup(isExpanded: $expanded) {
-            Text(text)
-                .font(.footnote)
-                .foregroundStyle(.secondary)
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            RevealingText(text: text, streaming: streaming) { shown in
+                Text(shown)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
         } label: {
             Label(streaming ? "Denkt nach…" : "Gedanken", systemImage: "brain")
                 .font(.footnote)
