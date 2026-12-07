@@ -36,10 +36,28 @@ struct ChatItemView: View, Equatable {
 }
 
 struct UserBubble: View {
+    /// Ab dieser Länge wird die Nachricht im Verlauf zugeklappt gezeigt.
+    static let collapseLength = 500
+
     let text: String
     let images: [ChatImage]
     let attachments: [ChatAttachment]
     let pending: Bool
+
+    @State private var expanded = false
+
+    /// Die ersten Zeilen, die im zugeklappten Zustand sichtbar bleiben.
+    private static let previewLines = 4
+
+    private var collapseable: Bool { text.count > Self.collapseLength }
+
+    private var shownText: String {
+        guard collapseable, !expanded else { return text }
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).prefix(Self.previewLines)
+        var out = lines.joined(separator: "\n")
+        if out.count < text.count { out += "\n…" }
+        return out
+    }
 
     var body: some View {
         HStack {
@@ -51,11 +69,17 @@ struct UserBubble: View {
                 }
                 if !text.isEmpty {
                     // Kein textSelection: das Kontextmenü bietet Kopieren und Abzweigen.
-                    Text(text)
+                    Text(shownText)
                         .padding(.horizontal, 12)
                         .padding(.vertical, 8)
                         .background(Color.accentColor.opacity(pending ? 0.5 : 0.9), in: .rect(cornerRadius: 16))
                         .foregroundStyle(.white)
+                    if collapseable {
+                        Button(expanded ? "Weniger" : "Mehr") {
+                            withAnimation(.snappy(duration: 0.2)) { expanded.toggle() }
+                        }
+                        .font(.caption)
+                    }
                 }
             }
         }
