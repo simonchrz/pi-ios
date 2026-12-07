@@ -1,0 +1,45 @@
+import Foundation
+import Testing
+
+@testable import PiKit
+
+@MainActor
+struct ComposerLogicTests {
+    @Test func classifiesClipboardText() {
+        #expect(ComposerLogic.classify(clipboard: "   \n ") == .nothing)
+        #expect(ComposerLogic.classify(clipboard: "kurz") == .append("kurz"))
+        let lang = String(repeating: "x", count: ComposerLogic.pasteCollapseLength)
+        #expect(ComposerLogic.classify(clipboard: lang) == .chip(lang))
+    }
+
+    @Test func detectsPastedInField() {
+        #expect(ComposerLogic.pastedInField(old: "hallo", new: "hallo " + String(repeating: "x", count: 80)))
+        #expect(!ComposerLogic.pastedInField(old: "hallo", new: "hallo Welt"))
+        // Löschen zählt nie als Einfügen.
+        #expect(!ComposerLogic.pastedInField(old: "langer Text hier", new: "langer"))
+    }
+
+    @Test func mergesChipsAndAppends() {
+        #expect(ComposerLogic.mergeChips(nil, "zwei") == "zwei")
+        #expect(ComposerLogic.mergeChips("eins", "zwei") == "eins\n\nzwei")
+        #expect(ComposerLogic.appended(into: "", from: "a") == "a")
+        #expect(ComposerLogic.appended(into: "b", from: "a") == "b\na")
+    }
+
+    @Test func outgoingPutsChipFirst() {
+        #expect(ComposerLogic.outgoing(prompt: "frage", chip: nil) == "frage")
+        #expect(ComposerLogic.outgoing(prompt: "", chip: "chip") == "chip\n\n")
+        #expect(ComposerLogic.outgoing(prompt: "frage", chip: "chip") == "chip\n\nfrage")
+    }
+
+    @Test func canSendDecides() {
+        #expect(ComposerLogic.canSend(text: "  ", attachments: 0, files: 0, chip: nil, sending: false, ready: true) == false)
+        #expect(ComposerLogic.canSend(text: "", attachments: 1, files: 0, chip: nil, sending: false, ready: true))
+        #expect(ComposerLogic.canSend(text: "", attachments: 0, files: 1, chip: nil, sending: false, ready: true))
+        #expect(ComposerLogic.canSend(text: "", attachments: 0, files: 0, chip: "x", sending: false, ready: true))
+        #expect(ComposerLogic.canSend(text: "", attachments: 0, files: 0, chip: "", sending: false, ready: true) == false)
+        #expect(ComposerLogic.canSend(text: "hi", attachments: 0, files: 0, chip: nil, sending: true, ready: true) == false)
+        #expect(ComposerLogic.canSend(text: "hi", attachments: 0, files: 0, chip: nil, sending: false, ready: false) == false)
+        #expect(ComposerLogic.canSend(text: "hi", attachments: 0, files: 0, chip: nil, sending: false, ready: true))
+    }
+}

@@ -124,8 +124,15 @@ struct ChatView: View {
         // Knöpfe, aufklappbare Tool-Zeilen und Links weiter reagieren.
         .simultaneousGesture(TapGesture().onEnded { focus = nil })
         .overlay {
-            if session.chat.loading && session.chat.items.isEmpty {
-                ProgressView("Lade Verlauf…")
+            // Bis der komplette Verlauf da ist, bleibt sichtbar, dass
+            // geladen wird — auch wenn schon alte Einträge zu sehen sind.
+            if session.chat.loading {
+                VStack {
+                    Spacer()
+                    ProgressView("Lade Verlauf…")
+                        .padding(14)
+                        .background(.regularMaterial, in: .rect(cornerRadius: 12))
+                }
             }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {

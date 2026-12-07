@@ -8,8 +8,9 @@ struct ChatItemView: View, Equatable {
 
     var body: some View {
         switch item.content {
-        case .user(let text, let images, let attachments, _):
-            UserBubble(text: text, images: images, attachments: attachments, pending: item.entryID == nil)
+        case .user(let text, let images, let attachments, let requestID):
+            UserBubble(text: text, images: images, attachments: attachments,
+                       pending: item.entryID == nil, sentFromHere: requestID != nil)
         case .assistant(let blocks, let streaming, let stop, let error, _, _):
             AssistantView(blocks: blocks, streaming: streaming, stop: stop, error: error)
         case .tool(let name, let arguments, let progress, let outcome):
@@ -43,6 +44,8 @@ struct UserBubble: View {
     let images: [ChatImage]
     let attachments: [ChatAttachment]
     let pending: Bool
+    /// Ob die Nachricht von hier aus gesendet wurde (hat eine request_id).
+    let sentFromHere: Bool
 
     @State private var expanded = false
 
@@ -80,6 +83,21 @@ struct UserBubble: View {
                         }
                         .font(.caption)
                     }
+                }
+                // Von hier gesendet: solange pi sie nicht bestätigt hat,
+                // steht darunter, dass sie noch zugestellt wird.
+                if sentFromHere {
+                    HStack(spacing: 4) {
+                        if pending {
+                            ProgressView().controlSize(.mini)
+                            Text("Wird zugestellt…")
+                        } else {
+                            Image(systemName: "checkmark.circle.fill")
+                            Text("Zugestellt")
+                        }
+                    }
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
                 }
             }
         }
@@ -363,26 +381,59 @@ struct SystemNote: View {
 
 struct ImageStrip: View {
     let images: [ChatImage]
+    /// Das angetippte Bild, groß in der Vorschau.
+    @State private var zoomed: ZoomImage?
 
     var body: some View {
-        if !images.isEmpty {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack {
-                    ForEach(Array(images.enumerated()), id: \.offset) { _, image in
-                        if let ui = UIImage(data: image.data) {
-                            Image(uiImage: ui)
-                                .resizable()
-                                .scaledToFit()
-                                .frame(maxHeight: 220)
-                                .clipShape(.rect(cornerRadius: 8))
-                        } else {
-                            Label("Bild nicht übertragen", systemImage: "photo")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+        Group {
+            if !images.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack {
+                        ForEach(Array(images.enumerated()), id: \.offset) { _, image in
+                            if let ui = UIImage(data: image.data) {
+                                Image(uiImage: ui)
+                                    .resizable()
+                                    .scaledToFit()
+                                    .frame(maxHeight: 220)
+                                    .clipShape(.rect(cornerRadius: 8))
+                                    .onTapGesture { zoomed = ZoomImage(image: ui) }
+                                    .accessibilityAddTraits(.isButton)
+                            } else {
+                                Label("Bild nicht übertragen", systemImage: "photo")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                     }
                 }
             }
         }
+        .fullScreenCover(item: $zoomed) { preview in
+            ImagePreview(image: preview.image)
+        }
+    }
+}
+
+/// Ein angetipptes Bild, einmalig antippbar.
+private struct ZoomImage: Identifiable {
+    let image: UIImage
+    let id = UUID()
+}
+
+/// Ein angetipptes Bild groß; Antippen schließt wieder.
+struct ImagePreview: View {
+    let image: UIImage
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFit()
+                .padding()
+        }
+        .contentShape(.rect)
+        .onTapGesture { dismiss() }
     }
 }

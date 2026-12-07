@@ -66,7 +66,7 @@ struct Composer: View {
 
     /// Ab dieser Länge wird eingefügter Text nicht mehr in das Feld
     /// geschrieben, sondern als zugeklappter Chip gezeigt.
-    static let pasteCollapseLength = 80
+    static let pasteCollapseLength = ComposerLogic.pasteCollapseLength
 
     static let maxAttachments = 10
 
@@ -83,9 +83,8 @@ struct Composer: View {
     }
 
     private var canSend: Bool {
-        (!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty
-            || !files.isEmpty || pasted != nil)
-            && !sending && client.state.isReady
+        ComposerLogic.canSend(text: text, attachments: attachments.count, files: files.count,
+                              chip: pasted?.text, sending: sending, ready: client.state.isReady)
     }
 
     var body: some View {
@@ -213,7 +212,7 @@ struct Composer: View {
     /// Schreibt großen Text aus dem Feld in den Chip (davorliegender
     /// Feldinhalt bleibt erhalten).
     private func collapsePasted(_ new: String) {
-        let merged = [pasted?.text, new].compactMap { $0 }.joined(separator: "\n\n")
+        let merged = ComposerLogic.mergeChips(pasted?.text, new)
         pasted = PastedText(text: merged)
         pastedExpanded = false
         text = ""
@@ -275,7 +274,7 @@ struct Composer: View {
                 // Großer Text, der in einem Rutsch reingeklebt wird
                 // (System-Einfügen), wandert in den zugeklappten Chip.
                 .onChange(of: text) { old, new in
-                    if new.count - old.count >= Self.pasteCollapseLength { collapsePasted(new) }
+                    if ComposerLogic.pastedInField(old: old, new: new) { collapsePasted(new) }
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
@@ -322,12 +321,15 @@ struct Composer: View {
             loadFile(url)
             return
         }
-        if let string = board.string, !string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            if string.count > Self.pasteCollapseLength {
-                pasted = PastedText(text: string)
+        if let string = board.string {
+            switch ComposerLogic.classify(clipboard: string) {
+            case .chip(let chipText):
+                pasted = PastedText(text: chipText)
                 pastedExpanded = false
-            } else {
-                text = text.isEmpty ? string : text + "\n" + string
+            case .append(let shortText):
+                text = ComposerLogic.appended(into: text, from: shortText)
+            case .nothing:
+                onError("Die Zwischenablage enthält nichts, das man einfügen könnte.")
             }
             return
         }
@@ -402,15 +404,14 @@ struct Composer: View {
         let prompt = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let sent = attachments
         let sentFiles = files
-        let sentPasted = pasted?.text ?? ""
-        guard !prompt.isEmpty || !sent.isEmpty || !sentFiles.isEmpty || !sentPasted.isEmpty else { return }
+        guard !prompt.isEmpty || !sent.isEmpty || !sentFiles.isEmpty || !(pasted?.text.isEmpty ?? true) else { return }
         switch SlashCommands.parse(prompt, remote: sessionCommands, takes: takes) {
         case .text:
-            sendText(sentPasted.isEmpty ? prompt : sentPasted + "\n\n" + prompt,
+            sendText(ComposerLogic.outgoing(prompt: prompt, chip: pasted?.text),
                      images: sent, files: sentFiles, delivery: delivery)
         case .action(.prompt(let command)):
             // Befehl einer Extension, ein Prompt-Template oder ein Skill.
-            sendText(sentPasted.isEmpty ? command : sentPasted + "\n\n" + command,
+            sendText(ComposerLogic.outgoing(prompt: command, chip: pasted?.text),
                      images: sent, files: sentFiles, delivery: delivery)
         case .action(let action):
             guard sent.isEmpty, sentFiles.isEmpty else {
