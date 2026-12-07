@@ -94,6 +94,16 @@ public final class PiClient {
 
     public var isPaired: Bool { relayURL != nil }
     public var publicKeyText: String { key?.publicKeyText ?? "" }
+    /// Der öffentliche Schlüssel dieses Geräts als Rohe Daten, wie er
+    /// in `RegisteredKey.publicKey` ankommt.
+    public var publicKeyData: Data { key?.publicKey ?? Data() }
+
+    // MARK: Relay-Verwaltung
+
+    /// Rechner, die auf eine Freigabe warten, älteste zuerst.
+    public private(set) var pendingHosts: [PendingHostInfo] = []
+    /// Alle beim Relay registrierten Geräte (Hosts und Clients).
+    public private(set) var registeredKeys: [RegisteredDeviceInfo] = []
 
     /// Arbeitende Sessions zuerst, dann die zuletzt gestarteten.
     public var sortedSessions: [SessionState] {
@@ -118,6 +128,9 @@ public final class PiClient {
     /// Die Sessions, deren Events die App will, zuletzt geöffnete zuletzt.
     private var wanted: [String] = []
     private var pending: [String: Pending] = [:]
+    /// Relay-Verwaltung: request_id → Warter auf HostDecided, KeyChanged
+    /// oder TokenIssued.
+    private var relayPending: [String: CheckedContinuation<Result<Frame?, PiError>, Never>] = [:]
     /// Sessions, die ein Launch gestartet hat: launch_id → Session.
     private var launched: [String: String] = [:]
     private var launchWaiters: [String: CheckedContinuation<String?, Never>] = [:]
@@ -224,6 +237,10 @@ public final class PiClient {
         launchers = [:]
         wanted = []
         listing = nil
+        pendingHosts = []
+        registeredKeys = []
+        for c in relayPending.values { c.resume(returning: .failure(.notConnected())) }
+        relayPending = [:]
         failAllPending("Verbindung getrennt")
     }
 
@@ -238,10 +255,14 @@ public final class PiClient {
                 s.historyID = nil
             }
             send(.subscribeSessions(.init()))
+            send(.watchPendingHosts(.init()))
+            send(.watchKeys(.init()))
         case .connecting:
             break
         default:
             failAllPending("Verbindung zum Relay verloren")
+            for c in relayPending.values { c.resume(returning: .failure(.notConnected())) }
+            relayPending = [:]
             for s in sessions.values { s.historyID = nil }
         }
     }
@@ -286,6 +307,41 @@ public final class PiClient {
             if !e.requestID.isEmpty, let p = pending.removeValue(forKey: e.requestID) {
                 p.timeout.cancel()
                 p.continuation.resume(returning: Self.errorReply(e.requestID, e.code, e.message))
+            } else if !e.requestID.isEmpty,
+                      let c = relayPending.removeValue(forKey: e.requestID) {
+                c.resume(returning: .failure(PiError(code: e.code, message: e.message)))
+            }
+        case .pendingHosts(let p):
+            pendingHosts = p.hosts.map {
+                PendingHostInfo(
+                    publicKey: $0.publicKey,
+                    label: $0.label,
+                    software: $0.software,
+                    remote: $0.remote,
+                    firstSeen: $0.firstSeen.dateOrNil
+                )
+            }
+        case .keys(let k):
+            registeredKeys = k.keys.map {
+                RegisteredDeviceInfo(
+                    publicKey: $0.publicKey,
+                    role: $0.role == .host ? .host : .client,
+                    label: $0.label,
+                    addedAt: $0.addedAt.dateOrNil,
+                    online: $0.online
+                )
+            }
+        case .hostDecided(let d):
+            if let c = relayPending.removeValue(forKey: d.requestID) {
+                c.resume(returning: .success(nil))
+            }
+        case .keyChanged(let d):
+            if let c = relayPending.removeValue(forKey: d.requestID) {
+                c.resume(returning: .success(nil))
+            }
+        case .tokenIssued(let t):
+            if let c = relayPending.removeValue(forKey: t.requestID) {
+                c.resume(returning: .success(f))
             }
         default:
             break
@@ -885,5 +941,79 @@ extension PiClient {
                 self?.launchWaiters.removeValue(forKey: requestID)?.resume(returning: nil)
             }
         }
+    }
+
+    // MARK: - Host-Freigabe und Schlüsselverwaltung
+
+    /// Schickt einen Request ans Relay und wartet auf die Bestätigung
+    /// (HostDecided, KeyChanged, TokenIssued); wirft bei einem Error.
+    private func relayRequest(_ incoming: Frame.OneOf_Body, timeout limit: Duration = requestTimeout) async throws -> Frame? {
+        guard state.isReady else { throw PiError.notConnected() }
+        let requestID = UUID().uuidString
+        var body = incoming
+        // request_id in die eine Nachricht des Requests schreiben.
+        if case .approveHost(var v) = body { v.requestID = requestID; body = .approveHost(v) }
+        if case .rejectHost(var v) = body { v.requestID = requestID; body = .rejectHost(v) }
+        if case .renameKey(var v) = body { v.requestID = requestID; body = .renameKey(v) }
+        if case .removeKey(var v) = body { v.requestID = requestID; body = .removeKey(v) }
+        if case .issueToken(var v) = body { v.requestID = requestID; body = .issueToken(v) }
+        let outcome: Result<Frame?, PiError> = await withCheckedContinuation { (c: CheckedContinuation<Result<Frame?, PiError>, Never>) in
+            guard send(body) else {
+                c.resume(returning: .failure(PiError.notConnected()))
+                return
+            }
+            Task { [weak self] in
+                try? await Task.sleep(for: limit)
+                guard !Task.isCancelled, let self, let w = self.relayPending.removeValue(forKey: requestID) else { return }
+                w.resume(returning: .failure(PiError(code: .timeout, message: "Keine Antwort vom Relay.")))
+            }
+            relayPending[requestID] = c
+        }
+        return try outcome.get()
+    }
+
+    /// Gib einen wartenden Rechner frei (optional mit neuem Label).
+    public func approveHost(_ host: PendingHostInfo, label: String = "") async throws {
+        var a = Pirc_V1alpha1_ApproveHost()
+        a.publicKey = host.publicKey
+        a.label = label
+        _ = try await relayRequest(.approveHost(a))
+    }
+
+    /// Weijs einen wartenden Rechner ab; er fragt beim nächsten Mal wieder an.
+    public func rejectHost(_ host: PendingHostInfo) async throws {
+        var r = Pirc_V1alpha1_RejectHost()
+        r.publicKey = host.publicKey
+        _ = try await relayRequest(.rejectHost(r))
+    }
+
+    /// Benennt ein registriertes Gerät um.
+    public func renameKey(_ key: RegisteredDeviceInfo, to label: String) async throws {
+        var r = Pirc_V1alpha1_RenameKey()
+        r.publicKey = key.publicKey
+        r.label = label
+        _ = try await relayRequest(.renameKey(r))
+    }
+
+    /// Nimmt ein registriertes Gerät aus der Liste; seine Verbindungen
+    /// fallen sofort. Das eigene Gerät kann so nicht entfernt werden.
+    public func removeKey(_ key: RegisteredDeviceInfo) async throws {
+        var r = Pirc_V1alpha1_RemoveKey()
+        r.publicKey = key.publicKey
+        _ = try await relayRequest(.removeKey(r))
+    }
+
+    /// Stellt ein einmaliges Registrierungs-Token für ein neues Gerät aus.
+    public func issueToken(role: RelayRole, label: String = "",
+                           lifetime: Duration = .seconds(900)) async throws -> (token: String, expiresAt: Date?) {
+        var t = Pirc_V1alpha1_IssueToken()
+        t.role = role == .host ? .host : .client
+        t.label = label
+        t.lifetime = .init(seconds: Int64(lifetime.components.seconds))
+        guard let reply = try await relayRequest(.issueToken(t)),
+              case .tokenIssued(let issued)? = reply.body else {
+            throw PiError(code: .internal, message: "Unerwartete Antwort")
+        }
+        return (issued.token, issued.expiresAt.dateOrNil)
     }
 }

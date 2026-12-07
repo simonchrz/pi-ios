@@ -1,4 +1,5 @@
 import Foundation
+import PiProto
 import Testing
 @testable import PiKit
 
@@ -255,6 +256,72 @@ private func eventually(_ what: String, _ condition: () -> Bool) async throws {
         #expect(session.commands == nil)
         #expect(relay.listCommandsCalls == 0)
         await #expect(throws: PiError.self) { try await client.reload(session.id) }
+        client.disconnect()
+    }
+
+    /// Ein Rechner, der auf Freigabe wartet (Proto, wie er vom Relay kommt).
+    private func pendingHost(_ byte: UInt8, label: String) -> Pirc_V1alpha1_PendingHost {
+        var h = Pirc_V1alpha1_PendingHost()
+        h.publicKey = Data(repeating: byte, count: 32)
+        h.label = label
+        h.software = "pirc-extension/0.1.0"
+        h.remote = "192.168.1.2:51234"
+        return h
+    }
+
+    /// Ein registriertes Gerät (Proto, wie es vom Relay kommt).
+    private func registeredKey(_ byte: UInt8, role: Pirc_V1alpha1_Role, label: String) -> Pirc_V1alpha1_RegisteredKey {
+        var k = Pirc_V1alpha1_RegisteredKey()
+        k.publicKey = Data(repeating: byte, count: 32)
+        k.role = role
+        k.label = label
+        k.online = true
+        return k
+    }
+
+    @Test func approvesAndRejectsPendingHosts() async throws {
+        let relay = FakeRelay()
+        relay.waitingHosts = [pendingHost(7, label: "mac-buch"), pendingHost(8, label: "anderer")]
+        let client = PiClient(store: MemoryStore(), connector: relay, deviceLabel: "test")
+        try client.pair(with: JoinLink(relay: relayURL, token: "tok"))
+        try await eventually("Session gelistet") { client.sessions.count == 1 }
+        try await eventually("wartende Hosts") { client.pendingHosts.count == 2 }
+
+        let mac = try #require(client.pendingHosts.first { $0.label == "mac-buch" })
+        try await client.approveHost(mac, label: "Mac Buch")
+        try await eventually("Host freigegeben") { !client.pendingHosts.contains { $0.label == "mac-buch" } }
+        #expect(relay.approvedLabels.contains("Mac Buch"))
+
+        let other = try #require(client.pendingHosts.first)
+        try await client.rejectHost(other)
+        try await eventually("Host abgelehnt") { relay.rejectedKeys.count == 1 }
+        client.disconnect()
+    }
+
+    @Test func renamesAndRemovesKeysAndIssuesToken() async throws {
+        let relay = FakeRelay()
+        relay.knownKeys = [
+            registeredKey(1, role: .host, label: "mac-buch"),
+            registeredKey(2, role: .client, label: "iphone"),
+        ]
+        let client = PiClient(store: MemoryStore(), connector: relay, deviceLabel: "test")
+        try client.pair(with: JoinLink(relay: relayURL, token: "tok"))
+        try await eventually("Session gelistet") { client.sessions.count == 1 }
+        try await eventually("Geräte") { client.registeredKeys.count == 2 }
+
+        let mac = try #require(client.registeredKeys.first { $0.label == "mac-buch" })
+        try await client.renameKey(mac, to: "Mac Buch")
+        try await eventually("umbenannt") { relay.renamedLabels.count == 1 }
+        #expect(relay.renamedLabels.first?.1 == "Mac Buch")
+
+        let iphone = try #require(client.registeredKeys.first { $0.label == "iphone" })
+        try await client.removeKey(iphone)
+        try await eventually("entfernt") { relay.removedKeys.count == 1 }
+
+        let issued = try await client.issueToken(role: .client, label: "neues Gerät")
+        #expect(issued.token == "neu-tok")
+        #expect(issued.expiresAt != nil)
+        #expect(relay.issuedTokens.first?.0 == .client)
         client.disconnect()
     }
 }

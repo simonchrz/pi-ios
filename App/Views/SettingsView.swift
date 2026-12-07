@@ -27,6 +27,9 @@ struct SettingsView: View {
             } footer: {
                 Text("Entfernt dieses Gerät aus dem Relay und löscht den Schlüssel. Danach brauchst du einen neuen Kopplungs-Link.")
             }
+            if client.isPaired {
+                RelayAdminView()
+            }
         }
         .navigationTitle("Einstellungen")
         .navigationBarTitleDisplayMode(.inline)

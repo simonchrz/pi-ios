@@ -23,6 +23,7 @@
 		A1A6FCC6C7DE7426EEFD1950 /* SessionSheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8B7295644EAC988FA30056D6 /* SessionSheets.swift */; };
 		AC5AC34A8F010535EE81EE08 /* FolderBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 025DA5289CE237E59AA75817 /* FolderBrowser.swift */; };
 		C7016EF8CFA760FC5E8E3DB9 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = BB62F5CCFCCF592E38885480 /* Assets.xcassets */; };
+		E2320D9B163D6BE02020FD66 /* RelayAdminView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D9A15AE6B688BEBC2D5CEDC /* RelayAdminView.swift */; };
 		E4FA8EFDA389DE599BC99F41 /* NewAgentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23B5C8B3646A3EA851224440 /* NewAgentView.swift */; };
 /* End PBXBuildFile section */
 
@@ -38,6 +39,7 @@
 		5DD19221F965A72DF4F9779B /* SessionsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionsView.swift; sourceTree = "<group>"; };
 		72202E9C56FB9622A26DBD60 /* ModelPickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModelPickerView.swift; sourceTree = "<group>"; };
 		7A9A2B756BD0DAC7B8266603 /* QuestionCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuestionCard.swift; sourceTree = "<group>"; };
+		7D9A15AE6B688BEBC2D5CEDC /* RelayAdminView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayAdminView.swift; sourceTree = "<group>"; };
 		80C54A616A11F285DFC0A088 /* ChatItemView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatItemView.swift; sourceTree = "<group>"; };
 		8B7295644EAC988FA30056D6 /* SessionSheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionSheets.swift; sourceTree = "<group>"; };
 		9BEF876C062085A2C4BFF75D /* Composer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Composer.swift; sourceTree = "<group>"; };
@@ -72,6 +74,7 @@
 				23B5C8B3646A3EA851224440 /* NewAgentView.swift */,
 				0F09C97E00F5EA6817068998 /* PairView.swift */,
 				7A9A2B756BD0DAC7B8266603 /* QuestionCard.swift */,
+				7D9A15AE6B688BEBC2D5CEDC /* RelayAdminView.swift */,
 				EE06EF2CE6C176D61B31DE3E /* RevealingText.swift */,
 				45EC746F7AD06B050E17B4A5 /* RootView.swift */,
 				8B7295644EAC988FA30056D6 /* SessionSheets.swift */,
@@ -203,6 +206,7 @@
 				93F280D78A3AD64819406D20 /* PairView.swift in Sources */,
 				4D9D7BF3BA1CF37969C68328 /* PiApp.swift in Sources */,
 				7C57E28F74DA3A05A4F09925 /* QuestionCard.swift in Sources */,
+				E2320D9B163D6BE02020FD66 /* RelayAdminView.swift in Sources */,
 				1968B5B3AC8542EBB163FE0D /* RevealingText.swift in Sources */,
 				948C6A652917E02F63A96912 /* RootView.swift in Sources */,
 				A1A6FCC6C7DE7426EEFD1950 /* SessionSheets.swift in Sources */,

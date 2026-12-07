@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import PiProto
+import SwiftProtobuf
 @testable import PiKit
 
 /// Eine WebSocket-Verbindung im Speicher.
@@ -101,6 +102,18 @@ final class FakeRelay: WebSocketConnector, @unchecked Sendable {
     /// Ob der erste Stop-Request mit BUSY abgewiesen wird.
     var busyOnStop = false
     var stopCalls = 0
+    /// Rechner, die auf Freigabe warten (WatchPendingHosts / ApproveHost).
+    var waitingHosts: [Pirc_V1alpha1_PendingHost] = []
+    var approvedLabels: [String] = []
+    var rejectedKeys: [Data] = []
+    /// Registrierte Geräte (WatchKeys) und was damit passiert.
+    var knownKeys: [Pirc_V1alpha1_RegisteredKey] = []
+    var renamedLabels: [(Data, String)] = []
+    var removedKeys: [Data] = []
+    /// Ausgestellte Token: Rolle und Label, als Antwort das erste Token.
+    var issuedTokens: [(Pirc_V1alpha1_Role, String)] = []
+    /// Ob IssueToken mit INVALID abgewiesen wird.
+    var refuseIssue = false
     private var nonce = Data()
     private var clientKey = Data()
     private var seq: UInt64 = 5
@@ -218,6 +231,72 @@ final class FakeRelay: WebSocketConnector, @unchecked Sendable {
             w.protocolVersion = .init(rawValue: 1)!
             w.maxFrameBytes = UInt32(maxFrameBytes)
             socket.push(frame(.welcome(w)))
+        case .watchPendingHosts:
+            var p = Pirc_V1alpha1_PendingHosts()
+            p.hosts = waitingHosts
+            socket.push(frame(.pendingHosts(p)))
+        case .approveHost(let a):
+            approvedLabels.append(a.label)
+            if let at = waitingHosts.firstIndex(where: { $0.publicKey == a.publicKey }) {
+                waitingHosts.remove(at: at)
+            }
+            var d = Pirc_V1alpha1_HostDecided()
+            d.requestID = a.requestID
+            socket.push(frame(.hostDecided(d)))
+            var p = Pirc_V1alpha1_PendingHosts()
+            p.hosts = waitingHosts
+            socket.push(frame(.pendingHosts(p)))
+        case .rejectHost(let r):
+            rejectedKeys.append(r.publicKey)
+            if let at = waitingHosts.firstIndex(where: { $0.publicKey == r.publicKey }) {
+                waitingHosts.remove(at: at)
+            }
+            var d = Pirc_V1alpha1_HostDecided()
+            d.requestID = r.requestID
+            socket.push(frame(.hostDecided(d)))
+            var p = Pirc_V1alpha1_PendingHosts()
+            p.hosts = waitingHosts
+            socket.push(frame(.pendingHosts(p)))
+        case .watchKeys:
+            var k = Pirc_V1alpha1_Keys()
+            k.keys = knownKeys
+            socket.push(frame(.keys(k)))
+        case .renameKey(let r):
+            renamedLabels.append((r.publicKey, r.label))
+            var c = Pirc_V1alpha1_KeyChanged()
+            c.requestID = r.requestID
+            socket.push(frame(.keyChanged(c)))
+            var k = Pirc_V1alpha1_Keys()
+            k.keys = knownKeys
+            socket.push(frame(.keys(k)))
+        case .removeKey(let r):
+            removedKeys.append(r.publicKey)
+            if let at = knownKeys.firstIndex(where: { $0.publicKey == r.publicKey }) {
+                knownKeys.remove(at: at)
+            }
+            var c = Pirc_V1alpha1_KeyChanged()
+            c.requestID = r.requestID
+            socket.push(frame(.keyChanged(c)))
+            var k = Pirc_V1alpha1_Keys()
+            k.keys = knownKeys
+            socket.push(frame(.keys(k)))
+        case .issueToken(let i):
+            if refuseIssue || i.role == .unspecified {
+                var e = Pirc_V1alpha1_Error()
+                e.code = .invalid
+                e.message = "keine Rolle"
+                e.requestID = i.requestID
+                socket.push(frame(.error(e)))
+                return
+            }
+            issuedTokens.append((i.role, i.label))
+            var t = Pirc_V1alpha1_TokenIssued()
+            t.requestID = i.requestID
+            t.token = "neu-tok"
+            var exp = Google_Protobuf_Timestamp()
+            exp.seconds = 1_900_000_000
+            t.expiresAt = exp
+            socket.push(frame(.tokenIssued(t)))
         case .subscribeSessions:
             var l = Pirc_V1alpha1_SessionList()
             l.sessions = [entry(announcement(), ref)]
