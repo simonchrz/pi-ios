@@ -693,7 +693,14 @@ extension PiClient {
     /// Ordner für einen neuen Agent auf `host`: die der laufenden Sessions,
     /// dann die gespeicherter Sessions (ListPastSessions), neueste zuerst.
     public func folders(on host: AgentHost) async -> [String] {
-        var folders = host.liveFolders
+        await folderUses(on: host).map(\.path)
+    }
+
+    /// Wie `folders(on:)`, mit der letzten Benutzung je Ordner.
+    public func folderUses(on host: AgentHost) async -> [FolderUse] {
+        // Wo pi gerade läuft, ist jetzt benutzt.
+        let now = Date()
+        var uses = host.liveFolders.map { FolderUse(path: $0, lastUsed: now) }
         guard let target = host.targetID,
               let reply = try? await ask(target, "list_past_sessions", { rid in
                   var l = Pirc_V1alpha1_ListPastSessions()
@@ -702,12 +709,16 @@ extension PiClient {
                   return .listPastSessions(l)
               }),
               case .pastSessions(let past) = reply.body
-        else { return folders }
-        for p in past.sessions.sorted(by: { $0.modifiedAt.dateOrNil ?? .distantPast > $1.modifiedAt.dateOrNil ?? .distantPast })
-        where !p.cwd.isEmpty && !folders.contains(p.cwd) {
-            folders.append(p.cwd)
+        else { return uses }
+        let sorted = past.sessions.sorted { $0.modifiedAt.dateOrNil ?? .distantPast > $1.modifiedAt.dateOrNil ?? .distantPast }
+        for p in sorted where !p.cwd.isEmpty {
+            if let i = uses.firstIndex(where: { $0.path == p.cwd }) {
+                if let d = p.modifiedAt.dateOrNil, uses[i].lastUsed.map({ d > $0 }) ?? true { uses[i].lastUsed = d }
+            } else {
+                uses.append(FolderUse(path: p.cwd, lastUsed: p.modifiedAt.dateOrNil))
+            }
         }
-        return folders
+        return uses
     }
 
     /// Ob `path` auf `host` ein Ordner ist, in dem ein Agent starten kann.

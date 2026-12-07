@@ -9,7 +9,8 @@ struct NewAgentView: View {
     @Environment(\.dismiss) private var dismiss
 
     @State private var hostID: String?
-    @State private var folders: [String] = []
+    @State private var uses: [FolderUse] = []
+    @State private var showBrowser = false
     @State private var loadingFolders = false
     @State private var showAllFolders = false
     @State private var folder: String?
@@ -27,6 +28,7 @@ struct NewAgentView: View {
     /// So viele Ordner stehen sofort da, der Rest unter "Weitere".
     static let recentCount = 5
 
+    private var folders: [String] { uses.map(\.path) }
     private var hosts: [AgentHost] { client.agentHosts }
     private var host: AgentHost? { hosts.first { $0.id == hostID } ?? hosts.first { $0.canLaunch } ?? hosts.first }
 
@@ -82,6 +84,12 @@ struct NewAgentView: View {
         }
         .interactiveDismissDisabled(starting)
         .task(id: host?.id) { await loadFolders() }
+        .sheet(isPresented: $showBrowser) {
+            FolderBrowser(roots: tree) { path in
+                pick(path)
+                showBrowser = false
+            }
+        }
         .task(id: otherPath) { await checkTyped() }
     }
 
@@ -90,12 +98,12 @@ struct NewAgentView: View {
             if loadingFolders && folders.isEmpty {
                 HStack { ProgressView(); Text("Lade Ordner…").foregroundStyle(.secondary) }
             }
-            let shown = showAllFolders ? folders : Array(folders.prefix(Self.recentCount))
+            let recent = showAllFolders ? folders : Array(folders.prefix(Self.recentCount))
+            // Ein im Baum gewählter Ordner steht oben, auch wenn er nicht unter den neuesten ist.
+            let shown = (folder.map { recent.contains($0) ? [] : [$0] } ?? []) + recent
             ForEach(shown, id: \.self) { f in
                 Button {
-                    folder = f
-                    otherPath = ""
-                    if !nameEdited { name = Self.lastPart(f) }
+                    pick(f)
                 } label: {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
@@ -109,6 +117,9 @@ struct NewAgentView: View {
             }
             if !showAllFolders && folders.count > Self.recentCount {
                 Button("Weitere Ordner (\(folders.count - Self.recentCount))") { showAllFolders = true }
+            }
+            if !uses.isEmpty {
+                Button("Ordner durchsuchen…", systemImage: "folder") { showBrowser = true }
             }
         } header: {
             Text("Ordner")
@@ -149,13 +160,10 @@ struct NewAgentView: View {
     private func loadFolders() async {
         guard let host, host.canLaunch else { return }
         loadingFolders = true
-        folders = host.liveFolders
-        folders = await client.folders(on: host)
+        uses = host.liveFolders.map { FolderUse(path: $0, lastUsed: nil) }
+        uses = await client.folderUses(on: host)
         loadingFolders = false
-        if folder == nil, otherPath.isEmpty, let first = folders.first {
-            folder = first
-            if !nameEdited { name = Self.lastPart(first) }
-        }
+        if folder == nil, otherPath.isEmpty, let first = folders.first { pick(first) }
     }
 
     /// Prüft einen eingetippten Ordner, 300 ms nach dem letzten Tastendruck.
@@ -179,6 +187,17 @@ struct NewAgentView: View {
         }
     }
 
+    private func pick(_ path: String) {
+        folder = path
+        otherPath = ""
+        if !nameEdited { name = Self.lastPart(path) }
+    }
+
+    /// Der Baum der bekannten Ordner; das Protokoll kann keine Ordner auflisten.
+    private var tree: [FolderNode] {
+        FolderTree.build(uses, home: FolderTree.inferHome(folders))
+    }
+
     private func start() {
         guard let host, let path = chosenFolder else { return }
         starting = true
@@ -200,10 +219,6 @@ struct NewAgentView: View {
     }
 
     static func short(_ path: String) -> String {
-        let parts = path.split(separator: "/")
-        if parts.count >= 2, parts[0] == "Users" || parts[0] == "home" {
-            return "~/" + parts.dropFirst(2).joined(separator: "/")
-        }
-        return path
+        FolderTree.display(path, home: FolderTree.inferHome([path]))
     }
 }
