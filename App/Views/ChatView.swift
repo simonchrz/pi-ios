@@ -100,7 +100,17 @@ struct ChatView: View {
             // nacheilend herein; ohne diesen Nachzug bleibt das ScrollView
             // leer, bis man erst einmal scrollt.
             guard new > 0 else { return }
+            following = true
             position.scrollTo(edge: .bottom)
+        }
+        .onChange(of: session.chat.loading) { _, loading in
+            // Erst wenn der komplette Verlauf da ist, unten einpendeln —
+            // die LazyVStack braucht noch einen Run, bis alles gemessen ist.
+            guard !loading else { return }
+            position.scrollTo(edge: .bottom)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                position.scrollTo(edge: .bottom)
+            }
         }
         .onChange(of: session.chat.items.last?.id) { _, _ in
             // Eigener Prompt: wieder ans Ende, auch wenn vorher nach oben gescrollt.
