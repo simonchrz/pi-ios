@@ -125,12 +125,10 @@ struct Composer: View {
                 Button("Kamera") { showCamera = true }
             }
         }
-        if !imagesUnsupported {
-            // Die Zwischenablage wird erst beim Antippen gelesen, nicht
-            // beim Zeichnen des Dialogs — sonst poppt ständig der
-            // iOS-Hinweis "pi eingesetzt aus …".
-            Button("Screenshot einfügen") { pasteScreenshot() }
-        }
+        // Die Zwischenablage wird erst beim Antippen gelesen, nicht
+        // beim Zeichnen des Dialogs — sonst poppt ständig der
+        // iOS-Hinweis "pi eingesetzt aus …".
+        Button("Aus Zwischenablage einfügen") { pasteFromClipboard() }
         if acceptsFiles {
             Button("Datei") { showFileImporter = true }
         } else {
@@ -236,17 +234,26 @@ struct Composer: View {
 
     private var imagesUnsupported: Bool { acceptsImages == false }
 
-    /// Liest die Zwischenablage erst hier, bei Antippen, und meldet
-    /// freundlich, wenn kein Bild dort liegt.
-    private func pasteScreenshot() {
-        if let image = clipboardImage {
+    /// Fügt, was auch immer in der Zwischenablage liegt ein: ein Bild
+    /// als Anhang, eine Datei-URL als Dateianhang, Text in das Feld.
+    private func pasteFromClipboard() {
+        let board = UIPasteboard.general
+        if !imagesUnsupported, let image = clipboardImage {
             add(camera: image)
-        } else {
-            onError("Kein Bild in der Zwischenablage.")
+            return
         }
+        if acceptsFiles, let url = board.url, url.isFileURL {
+            loadFile(url)
+            return
+        }
+        if let string = board.string, !string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            text = text.isEmpty ? string : text + "\n" + string
+            return
+        }
+        onError("Die Zwischenablage enthält nichts, das man einfügen könnte.")
     }
 
-    /// Ein Bild aus der Zwischenablage (Screenshot), falls dort eines liegt.
+    /// Ein Bild aus der Zwischenablage, falls dort eines liegt.
     private var clipboardImage: UIImage? {
         guard !imagesUnsupported else { return nil }
         let board = UIPasteboard.general
