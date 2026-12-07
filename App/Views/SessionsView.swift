@@ -52,10 +52,26 @@ struct SessionsView: View {
                 }
             }
             .refreshable { client.reconnectNow() }
-            // Verschwindet eine Zeile (Session beendet), während noch eine
-            // Swipe-Animation läuft, crasht UICollectionView. Ohne
-            // Listen-Animation gibt es dieses Batch-Update nicht.
+            // Verschwindet eine Zeile (Session beendet), darf das nicht
+            // mitten in einer Swipe- oder Alert-Animation passieren —
+            // sonst crasht UICollectionView. Listen-Animation aus und der
+            // Alert hängt an der stabilen Liste, nicht an der Zeile.
             .transaction { $0.animation = nil }
+            .alert("Session beenden?", isPresented: Binding(
+                get: { pendingDelete != nil },
+                set: { if !$0 { pendingDelete = nil } }
+            )) {
+                Button("Beenden", role: .destructive) {
+                    guard let id = pendingDelete else { return }
+                    Task {
+                        try? await client.stop(id)
+                        pendingDelete = nil
+                    }
+                }
+                Button("Abbrechen", role: .cancel) {}
+            } message: {
+                Text("pi wird heruntergefahren und die Session verschwindet aus der Liste.")
+            }
         } detail: {
             if let selection, client.sessions[selection] != nil {
                 ChatView(sessionID: selection)
@@ -112,8 +128,9 @@ struct ConnectionBanner: View {
     }
 }
 
-/// Eine Zeile in der Session-Liste: Swipe nach links → „Beenden“,
-/// Bestätigung direkt an der Zeile als Alert.
+/// Eine Zeile in der Session-Liste: Druck halten → „Session beenden“. Swipe-Aktionen
+/// habe ich bewusst weggelassen: Eine Zeile, die mitten in einer
+/// Swipe-Animation verschwindet, lässt UICollectionView abstürzen.
 struct SessionListRow: View {
     @Environment(PiClient.self) private var client
     let session: SessionState
@@ -121,27 +138,12 @@ struct SessionListRow: View {
 
     var body: some View {
         SessionRow(session: session)
-            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            .contextMenu {
                 Button(role: .destructive) {
                     pendingDelete = session.id
                 } label: {
-                    Label("Beenden", systemImage: "trash")
+                    Label("Session beenden", systemImage: "trash")
                 }
-                .tint(.red)
-            }
-            .alert("Session beenden?", isPresented: Binding(
-                get: { pendingDelete == session.id },
-                set: { if !$0 && pendingDelete == session.id { pendingDelete = nil } }
-            )) {
-                Button("Beenden", role: .destructive) {
-                    Task {
-                        try? await client.stop(session.id)
-                        pendingDelete = nil
-                    }
-                }
-                Button("Abbrechen", role: .cancel) {}
-            } message: {
-                Text("pi wird heruntergefahren und die Session verschwindet aus der Liste.")
             }
     }
 }
