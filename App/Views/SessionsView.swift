@@ -64,6 +64,10 @@ struct SessionsView: View {
                 Button("Beenden", role: .destructive) {
                     guard let id = pendingDelete else { return }
                     Task {
+                        // Erst kurz warten, damit die Swipe-/Alert-Animation
+                        // abgeklapppt ist; verschwindet die Zeile mitten in
+                        // einer Animation, crasht UICollectionView.
+                        try? await Task.sleep(for: .milliseconds(350))
                         try? await client.stop(id)
                         pendingDelete = nil
                     }
@@ -128,9 +132,9 @@ struct ConnectionBanner: View {
     }
 }
 
-/// Eine Zeile in der Session-Liste: Druck halten → „Session beenden“. Swipe-Aktionen
-/// habe ich bewusst weggelassen: Eine Zeile, die mitten in einer
-/// Swipe-Animation verschwindet, lässt UICollectionView abstürzen.
+/// Eine Zeile in der Session-Liste: Swipe nach links → „Beenden“ oder
+/// Druck halten; der Bestätigungs-Alert hängt an der Liste, nicht an der
+/// Zeile, damit die Zeile beim Dimissen nie mitten im Alert ist.
 struct SessionListRow: View {
     @Environment(PiClient.self) private var client
     let session: SessionState
@@ -138,6 +142,14 @@ struct SessionListRow: View {
 
     var body: some View {
         SessionRow(session: session)
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                Button(role: .destructive) {
+                    pendingDelete = session.id
+                } label: {
+                    Label("Beenden", systemImage: "trash")
+                }
+                .tint(.red)
+            }
             .contextMenu {
                 Button(role: .destructive) {
                     pendingDelete = session.id
