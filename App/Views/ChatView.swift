@@ -95,6 +95,13 @@ struct ChatView: View {
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { position.scrollTo(edge: .bottom) }
             }
         }
+        .onChange(of: session.chat.items.count) { _, new in
+            // Beim Wiederbetreten einer Session kommt der Verlauf
+            // nacheilend herein; ohne diesen Nachzug bleibt das ScrollView
+            // leer, bis man erst einmal scrollt.
+            guard new > 0 else { return }
+            position.scrollTo(edge: .bottom)
+        }
         .onChange(of: session.chat.items.last?.id) { _, _ in
             // Eigener Prompt: wieder ans Ende, auch wenn vorher nach oben gescrollt.
             if session.chat.items.last?.isUser == true {
