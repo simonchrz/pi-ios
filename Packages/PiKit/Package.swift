@@ -8,7 +8,7 @@ let package = Package(
         .library(name: "PiKit", targets: ["PiKit"]),
     ],
     dependencies: [
-        .package(url: "https://github.com/apple/swift-protobuf.git", from: "1.30.0"),
+        .package(url: "https://github.com/apple/swift-protobuf.git", from: "1.42.0"),
     ],
     targets: [
         // Aus Proto/ erzeugt (scripts/generate-proto.sh), nicht von Hand ändern.
