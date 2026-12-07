@@ -66,7 +66,7 @@ struct Composer: View {
 
     /// Ab dieser Länge wird eingefügter Text nicht mehr in das Feld
     /// geschrieben, sondern als zugeklappter Chip gezeigt.
-    static let pasteCollapseLength = 200
+    static let pasteCollapseLength = 80
 
     static let maxAttachments = 10
 
