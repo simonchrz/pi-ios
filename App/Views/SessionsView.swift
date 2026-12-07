@@ -52,6 +52,10 @@ struct SessionsView: View {
                 }
             }
             .refreshable { client.reconnectNow() }
+            // Verschwindet eine Zeile (Session beendet), während noch eine
+            // Swipe-Animation läuft, crasht UICollectionView. Ohne
+            // Listen-Animation gibt es dieses Batch-Update nicht.
+            .transaction { $0.animation = nil }
         } detail: {
             if let selection, client.sessions[selection] != nil {
                 ChatView(sessionID: selection)
