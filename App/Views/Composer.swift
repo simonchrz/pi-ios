@@ -210,6 +210,15 @@ struct Composer: View {
         ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
     }
 
+    /// Schreibt großen Text aus dem Feld in den Chip (davorliegender
+    /// Feldinhalt bleibt erhalten).
+    private func collapsePasted(_ new: String) {
+        let merged = [pasted?.text, new].compactMap { $0 }.joined(separator: "\n\n")
+        pasted = PastedText(text: merged)
+        pastedExpanded = false
+        text = ""
+    }
+
     /// Der zugeklappte Chip für eingefügten Text; Antippen klappt aus.
     @ViewBuilder
     private func pastedChip(_ item: PastedText) -> some View {
@@ -263,6 +272,11 @@ struct Composer: View {
             TextField(working ? "Nachricht für danach…" : "Nachricht an pi…", text: $text, axis: .vertical)
                 .lineLimit(1...8)
                 .focused(focus, equals: .composer)
+                // Großer Text, der in einem Rutsch reingeklebt wird
+                // (System-Einfügen), wandert in den zugeklappten Chip.
+                .onChange(of: text) { old, new in
+                    if new.count - old.count >= Self.pasteCollapseLength { collapsePasted(new) }
+                }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
                 .background(.background, in: .rect(cornerRadius: 18))
