@@ -52,6 +52,50 @@ private func eventually(_ what: String, _ condition: () -> Bool) async throws {
         again.disconnect()
     }
 
+    @Test func sendsImagesAndKnowsWhetherModelTakesThem() async throws {
+        let relay = FakeRelay()
+        let client = PiClient(store: MemoryStore(), connector: relay, deviceLabel: "test")
+        try client.pair(with: JoinLink(relay: relayURL, token: "tok"))
+        try await eventually("Session gelistet") { client.sessions.count == 1 }
+        let session = try #require(client.sortedSessions.first)
+        #expect(session.acceptsImages == nil)
+
+        client.open(session.id)
+        try await eventually("Modell gefragt") { session.acceptsImages == true }
+        #expect(client.imageByteLimit == (16 << 20) - (64 << 10))
+
+        let image = PreparedImage(mimeType: "image/jpeg", data: Data([0xFF, 0xD8, 1, 2]), pixelWidth: 1, pixelHeight: 1)
+        try await client.prompt("Was ist das?", images: [image], to: session.id)
+        #expect(relay.promptImages.last?.map(\.mimeType) == ["image/jpeg"])
+        #expect(relay.promptImages.last?.first?.data == image.data)
+
+        // Zu groß: gar nicht erst gesendet, nichts im Chat.
+        let huge = PreparedImage(mimeType: "image/jpeg", data: Data(count: client.imageByteLimit), pixelWidth: 1, pixelHeight: 1)
+        await #expect(throws: ImagePreparationError.self) { try await client.prompt("x", images: [huge], to: session.id) }
+        #expect(relay.prompts.count == 1)
+        #expect(!session.chat.items.contains { $0.entryID == nil })
+        client.disconnect()
+    }
+
+    @Test func pendingPromptShowsItsImages() {
+        var chat = Chat()
+        chat.addPending(text: "Bild", images: [ChatImage(mimeType: "image/png", data: Data([1]))], requestID: "r1")
+        guard case .user(_, let images, _, _) = chat.items.last?.content else { Issue.record("kein Prompt"); return }
+        #expect(images.count == 1)
+    }
+
+    @Test func modelWithoutImagesIsKnown() async throws {
+        let relay = FakeRelay()
+        relay.modelTakesImages = false
+        let client = PiClient(store: MemoryStore(), connector: relay, deviceLabel: "test")
+        try client.pair(with: JoinLink(relay: relayURL, token: "tok"))
+        try await eventually("Session gelistet") { client.sessions.count == 1 }
+        let session = try #require(client.sortedSessions.first)
+        client.open(session.id)
+        try await eventually("Modell gefragt") { session.acceptsImages == false }
+        client.disconnect()
+    }
+
     @Test func invalidTokenIsRefusedWithoutRetry() async throws {
         let relay = FakeRelay()
         let client = PiClient(store: MemoryStore(), connector: relay, deviceLabel: "test")

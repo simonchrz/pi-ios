@@ -34,8 +34,12 @@ public final class SessionState: Identifiable {
     public let id: String
     public internal(set) var info: SessionInfo
     public internal(set) var chat = Chat()
+    /// Ob das aktuelle Modell Bilder annimmt; nil, solange unbekannt.
+    public internal(set) var acceptsImages: Bool?
 
     @ObservationIgnored var ref: SessionRef
+    /// Für welches Modell acceptsImages gilt oder gerade erfragt wird.
+    @ObservationIgnored var imagesCheckedFor: ModelRef??
     /// Mit welcher Session dieser Verbindung zuletzt Attach gesendet wurde.
     @ObservationIgnored var attachedRef: SessionRef?
     /// Das letzte angewandte Event; nil, bis die History da ist.
@@ -281,7 +285,10 @@ public final class PiClient {
         let back = s.endTask != nil
         s.endTask?.cancel()
         s.endTask = nil
-        if s.info != info { s.info = info }
+        if s.info != info {
+            s.info = info
+            if wanted.last == s.id { checkImages(s) }
+        }
 
         if s.ref.sessionID != e.session.sessionID {
             // Der Prozess hat die Session gewechselt: der Chat beginnt neu.
@@ -330,10 +337,29 @@ public final class PiClient {
             }
         }
         guard let s = sessions[id], state.isReady else { return }
+        checkImages(s)
         if s.attachedRef == nil || !(s.attachedRef!.sameSession(as: s.ref)) {
             attach(s)
         } else if s.lastSeq == nil, s.historyID == nil {
             fetchHistory(s)
+        }
+    }
+
+    /// Fragt, ob das Modell der Session Bilder annimmt (ModelInfo.images),
+    /// einmal je Modell.
+    private func checkImages(_ s: SessionState) {
+        let model = s.info.model
+        guard s.imagesCheckedFor != .some(model) else { return }
+        guard s.info.takes("list_models") else { return }
+        s.imagesCheckedFor = .some(model)
+        s.acceptsImages = nil
+        Task {
+            guard let answer = try? await models(s.id), sessions[s.id] === s, s.info.model == model else {
+                if s.imagesCheckedFor == .some(model) { s.imagesCheckedFor = nil }
+                return
+            }
+            let current = answer.current ?? model
+            s.acceptsImages = answer.models.first { $0.model == current }?.images
         }
     }
 
@@ -505,16 +531,36 @@ public final class PiClient {
         case steer
     }
 
+    /// Platz für Bilder in einem Prompt: der größte Frame des Relays abzüglich
+    /// einer Reserve für Text und Umschlag.
+    public var imageByteLimit: Int {
+        let frame = connection?.maxFrameBytes ?? 0
+        return max(0, (frame > 0 ? frame : Self.assumedFrameBytes) - Self.frameReserve)
+    }
+
+    static let assumedFrameBytes = 1 << 20
+    static let frameReserve = 64 << 10
+
     /// Schickt einen Prompt. Er erscheint sofort im Chat und wird ersetzt,
     /// sobald pi ihn bestätigt.
-    public func prompt(_ text: String, to id: String, delivery: Delivery = .followUp) async throws {
+    public func prompt(_ text: String, images: [PreparedImage] = [], to id: String, delivery: Delivery = .followUp) async throws {
+        let size = images.reduce(text.utf8.count) { $0 + $1.data.count }
+        if !images.isEmpty, size > imageByteLimit {
+            throw ImagePreparationError.tooLarge(bytes: size, limit: imageByteLimit)
+        }
         let requestID = UUID().uuidString
-        sessions[id]?.chat.addPending(text: text, requestID: requestID)
+        sessions[id]?.chat.addPending(text: text, images: images.map(\.chatImage), requestID: requestID)
         do {
             _ = try await ask(id, "prompt", requestID: requestID) { _ in
                 var p = Pirc_V1alpha1_Prompt()
                 p.requestID = requestID
                 p.text = text
+                p.images = images.map { i in
+                    var img = Pirc_V1alpha1_Image()
+                    img.mimeType = i.mimeType
+                    img.data = i.data
+                    return img
+                }
                 p.delivery = .init(rawValue: delivery == .steer ? 1 : 2) ?? .init()
                 return .prompt(p)
             }

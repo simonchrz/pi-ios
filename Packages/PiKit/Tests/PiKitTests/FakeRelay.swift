@@ -73,6 +73,9 @@ final class FakeRelay: WebSocketConnector, @unchecked Sendable {
     var helloTokens: [String] = []
     var sockets: [FakeSocket] = []
     var prompts: [String] = []
+    var promptImages: [[Pirc_V1alpha1_Image]] = []
+    /// Ob das Modell der Session laut ListModels Bilder annimmt.
+    var modelTakesImages = true
     private var nonce = Data()
     private var clientKey = Data()
     private var seq: UInt64 = 5
@@ -140,7 +143,9 @@ final class FakeRelay: WebSocketConnector, @unchecked Sendable {
             var a = Pirc_V1alpha1_SessionAnnouncement()
             a.name = "Test"
             a.cwd = "/Users/simon/src/app"
-            a.requests = ["prompt", "abort", "history_request"]
+            a.requests = ["prompt", "abort", "history_request", "list_models"]
+            a.model.provider = "ollama"
+            a.model.id = "qwen"
             var e = Pirc_V1alpha1_SessionEntry()
             e.session = ref
             e.hostLabel = "macbook"
@@ -165,8 +170,21 @@ final class FakeRelay: WebSocketConnector, @unchecked Sendable {
                 var reply = Pirc_V1alpha1_SessionMessage()
                 reply.body = .history(hist)
                 socket.push(routed(reply))
+            case .listModels(let l):
+                var info = Pirc_V1alpha1_ModelInfo()
+                info.model.provider = "ollama"
+                info.model.id = "qwen"
+                info.images = modelTakesImages
+                var models = Pirc_V1alpha1_Models()
+                models.requestID = l.requestID
+                models.models = [info]
+                models.current = info
+                var reply = Pirc_V1alpha1_SessionMessage()
+                reply.body = .models(models)
+                socket.push(routed(reply))
             case .prompt(let p):
                 prompts.append(p.text)
+                promptImages.append(p.images)
                 // Wie die Extension: erst das Event, dann Accepted.
                 seq += 1
                 var u = Pirc_V1alpha1_UserMessage()

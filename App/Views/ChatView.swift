@@ -104,7 +104,8 @@ struct ChatView: View {
                 ForEach(info.questions) { q in
                     QuestionCard(question: q, sessionID: sessionID, onError: { error = $0 }, focus: $focus)
                 }
-                Composer(sessionID: sessionID, working: info.working, onError: { error = $0 }, focus: $focus)
+                Composer(sessionID: sessionID, working: info.working, onError: { error = $0 },
+                         acceptsImages: session.acceptsImages, focus: $focus)
             }
             .background(.bar)
         }

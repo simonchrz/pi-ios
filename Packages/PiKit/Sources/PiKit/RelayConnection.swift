@@ -48,6 +48,9 @@ final class RelayConnection {
     /// Der Login mit Token ist gelungen: das Token ist verbraucht.
     var onRegistered: () -> Void = {}
 
+    /// Der größte Frame, den das Relay annimmt (Welcome); 0 bis zum ersten Login.
+    private(set) var maxFrameBytes = 0
+
     private(set) var state: RelayState = .idle {
         didSet { if state != oldValue { onState(state) } }
     }
@@ -165,6 +168,7 @@ final class RelayConnection {
         guard case .welcome(let w) = welcome.body else {
             throw Self.unexpected(welcome, expected: "Welcome")
         }
+        maxFrameBytes = Int(w.maxFrameBytes)
         if w.maxFrameBytes > 0 { options.maxMessageBytes = max(options.maxMessageBytes, Int(w.maxFrameBytes) + 1024) }
         if usedToken != nil {
             token = nil

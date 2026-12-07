@@ -1,5 +1,7 @@
+import PhotosUI
 import PiKit
 import SwiftUI
+import UIKit
 
 /// Eingabe für Prompts. Läuft pi gerade, wird der Prompt nach dem Turn
 /// ausgeführt; über das Menü des Senden-Knopfs unterbricht er stattdessen.
@@ -7,18 +9,80 @@ struct Composer: View {
     let sessionID: String
     let working: Bool
     let onError: (String) -> Void
+    /// Ob das Modell Bilder annimmt; nil, wenn unbekannt.
+    let acceptsImages: Bool?
     /// Gehört dem Chat, damit ein Tipp in den Verlauf die Tastatur schließt.
     var focus: FocusState<ChatFocus?>.Binding
     @Environment(PiClient.self) private var client
     @State private var text = ""
     @State private var sending = false
+    @State private var attachments: [Attachment] = []
+    @State private var pickerItems: [PhotosPickerItem] = []
+    @State private var showPhotos = false
+    @State private var showCamera = false
+
+    /// Ein angehängtes Bild: das Original, verkleinert wird beim Senden.
+    struct Attachment: Identifiable {
+        let id = UUID()
+        let data: Data
+        let thumbnail: UIImage
+    }
+
+    static let maxAttachments = 10
 
     private var canSend: Bool {
-        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !sending && client.state.isReady
+        (!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty)
+            && !sending && client.state.isReady
     }
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if !attachments.isEmpty { thumbnails }
+            inputRow
+        }
+        .padding(.horizontal)
+        .padding(.vertical, 8)
+        .photosPicker(isPresented: $showPhotos, selection: $pickerItems,
+                      maxSelectionCount: Self.maxAttachments - attachments.count,
+                      selectionBehavior: .ordered, matching: .images)
+        .onChange(of: pickerItems) { _, items in load(items) }
+        .fullScreenCover(isPresented: $showCamera) {
+            CameraPicker { image in add(camera: image) }
+                .ignoresSafeArea()
+        }
+    }
+
+    private var thumbnails: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(attachments) { a in
+                    Image(uiImage: a.thumbnail)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 64, height: 64)
+                        .clipShape(.rect(cornerRadius: 10))
+                        .overlay(alignment: .topTrailing) {
+                            Button {
+                                attachments.removeAll { $0.id == a.id }
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .symbolRenderingMode(.palette)
+                                    .foregroundStyle(.white, .black.opacity(0.6))
+                                    .font(.system(size: 20))
+                            }
+                            .padding(3)
+                            .accessibilityLabel("Bild entfernen")
+                        }
+                }
+            }
+            .padding(.top, 4)
+        }
+    }
+
+    private var inputRow: some View {
         HStack(alignment: .bottom, spacing: 8) {
+            attachMenu
+
             TextField(working ? "Nachricht für danach…" : "Nachricht an pi…", text: $text, axis: .vertical)
                 .lineLimit(1...8)
                 .focused(focus, equals: .composer)
@@ -51,24 +115,112 @@ struct Composer: View {
                 }
             }
         }
-        .padding(.horizontal)
-        .padding(.vertical, 8)
+    }
+
+    private var imagesUnsupported: Bool { acceptsImages == false }
+
+    private var attachMenu: some View {
+        Menu {
+            if imagesUnsupported {
+                Text("Das aktuelle Modell kann keine Bilder lesen.")
+            } else {
+                Button("Fotos", systemImage: "photo.on.rectangle") { showPhotos = true }
+                if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                    Button("Kamera", systemImage: "camera") { showCamera = true }
+                }
+            }
+        } label: {
+            Image(systemName: "plus.circle.fill")
+                .font(.system(size: 30))
+                .foregroundStyle(imagesUnsupported ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
+        }
+        .disabled(attachments.count >= Self.maxAttachments || sending)
+        .accessibilityLabel(imagesUnsupported ? "Bilder anhängen (Modell kann keine Bilder)" : "Bilder anhängen")
+    }
+
+    private func load(_ items: [PhotosPickerItem]) {
+        guard !items.isEmpty else { return }
+        pickerItems = []
+        Task {
+            for item in items {
+                guard attachments.count < Self.maxAttachments else { break }
+                do {
+                    guard let data = try await item.loadTransferable(type: Data.self),
+                          let thumb = await Self.thumbnail(data)
+                    else { throw ImagePreparationError.unreadable }
+                    attachments.append(Attachment(data: data, thumbnail: thumb))
+                } catch {
+                    onError(ImagePreparationError.unreadable.localizedDescription)
+                }
+            }
+        }
+    }
+
+    private func add(camera image: UIImage) {
+        guard attachments.count < Self.maxAttachments, let data = image.jpegData(compressionQuality: 0.95) else { return }
+        attachments.append(Attachment(data: data, thumbnail: image.preparingThumbnail(of: CGSize(width: 192, height: 192)) ?? image))
+    }
+
+    private static func thumbnail(_ data: Data) async -> UIImage? {
+        await UIImage(data: data)?.byPreparingThumbnail(ofSize: CGSize(width: 192, height: 192))
     }
 
     private func send(_ delivery: PiClient.Delivery) {
         let prompt = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !prompt.isEmpty else { return }
+        let sent = attachments
+        guard !prompt.isEmpty || !sent.isEmpty else { return }
         text = ""
+        attachments = []
         sending = true
         Task {
             defer { sending = false }
             do {
-                try await client.prompt(prompt, to: sessionID, delivery: delivery)
+                let limit = client.imageByteLimit - prompt.utf8.count
+                let originals = sent.map(\.data)
+                // Verkleinern kostet Zeit: nicht auf dem Main Thread.
+                let images = try await Task.detached(priority: .userInitiated) {
+                    try ImagePreparer.prepare(originals, limit: limit)
+                }.value
+                try await client.prompt(prompt, images: images, to: sessionID, delivery: delivery)
             } catch {
-                // Den Text zurückgeben, damit nichts verloren geht.
+                // Text und Bilder zurückgeben, damit nichts verloren geht.
                 if text.isEmpty { text = prompt }
+                if attachments.isEmpty { attachments = sent }
                 onError(error.localizedDescription)
             }
+        }
+    }
+}
+
+/// Die Kamera, für ein Foto zum Anhängen.
+struct CameraPicker: UIViewControllerRepresentable {
+    let onImage: (UIImage) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let picker = UIImagePickerController()
+        picker.sourceType = .camera
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ picker: UIImagePickerController, context: Context) {}
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+        let parent: CameraPicker
+
+        init(_ parent: CameraPicker) { self.parent = parent }
+
+        func imagePickerController(_ picker: UIImagePickerController,
+                                   didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+            if let image = info[.originalImage] as? UIImage { parent.onImage(image) }
+            parent.dismiss()
+        }
+
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
+            parent.dismiss()
         }
     }
 }
