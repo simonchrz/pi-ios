@@ -31,6 +31,10 @@ struct Composer: View {
     @State private var sending = false
     @State private var attachments: [Attachment] = []
     @State private var files: [FileAttachment] = []
+    /// Großer Text aus der Zwischenablage: als zugeklappter Chip statt
+    /// im Eingabefeld, damit dieses nicht aufpläht.
+    @State private var pasted: PastedText?
+    @State private var pastedExpanded = false
     @State private var pickerItems: [PhotosPickerItem] = []
     @State private var showPhotos = false
     @State private var showCamera = false
@@ -54,6 +58,16 @@ struct Composer: View {
         let data: Data
     }
 
+    /// Ein großer Textbaustein aus der Zwischenablage.
+    struct PastedText: Identifiable {
+        let id = UUID()
+        let text: String
+    }
+
+    /// Ab dieser Länge wird eingefügter Text nicht mehr in das Feld
+    /// geschrieben, sondern als zugeklappter Chip gezeigt.
+    static let pasteCollapseLength = 200
+
     static let maxAttachments = 10
 
     /// Ein Befehl, der so nicht geht, mit dem Text, der sonst gesendet würde.
@@ -69,7 +83,8 @@ struct Composer: View {
     }
 
     private var canSend: Bool {
-        (!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty || !files.isEmpty)
+        (!text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !attachments.isEmpty
+            || !files.isEmpty || pasted != nil)
             && !sending && client.state.isReady
     }
 
@@ -83,6 +98,7 @@ struct Composer: View {
             }
             if !attachments.isEmpty { thumbnails }
             if !files.isEmpty { fileRows }
+            if let pasted { pastedChip(pasted) }
             inputRow
         }
         .padding(.horizontal)
@@ -194,6 +210,52 @@ struct Composer: View {
         ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
     }
 
+    /// Der zugeklappte Chip für eingefügten Text; Antippen klappt aus.
+    @ViewBuilder
+    private func pastedChip(_ item: PastedText) -> some View {
+        VStack(spacing: 4) {
+            Button {
+                withAnimation(.snappy(duration: 0.2)) { pastedExpanded.toggle() }
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "doc.plaintext")
+                        .foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("Eingefügter Text").font(.footnote)
+                        Text("\(item.text.count) Zeichen · " + byteCount(item.text.utf8.count))
+                            .font(.caption2).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 4)
+                    Image(systemName: pastedExpanded ? "chevron.up" : "chevron.down")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 10))
+            }
+            .buttonStyle(.plain)
+            if pastedExpanded {
+                VStack(alignment: .leading, spacing: 6) {
+                    ScrollView {
+                        Text(item.text)
+                            .font(.caption.monospaced())
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .textSelection(.enabled)
+                    }
+                    .frame(maxHeight: 180)
+                    Button("Entfernen", role: .destructive) {
+                        pasted = nil
+                        pastedExpanded = false
+                    }
+                    .font(.caption)
+                }
+                .padding(10)
+                .background(.quaternary.opacity(0.3), in: .rect(cornerRadius: 10))
+                .transition(.opacity)
+            }
+        }
+    }
+
     private var inputRow: some View {
         HStack(alignment: .bottom, spacing: 8) {
             attachMenu
@@ -247,7 +309,12 @@ struct Composer: View {
             return
         }
         if let string = board.string, !string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            text = text.isEmpty ? string : text + "\n" + string
+            if string.count > Self.pasteCollapseLength {
+                pasted = PastedText(text: string)
+                pastedExpanded = false
+            } else {
+                text = text.isEmpty ? string : text + "\n" + string
+            }
             return
         }
         onError("Die Zwischenablage enthält nichts, das man einfügen könnte.")
@@ -321,13 +388,16 @@ struct Composer: View {
         let prompt = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let sent = attachments
         let sentFiles = files
-        guard !prompt.isEmpty || !sent.isEmpty || !sentFiles.isEmpty else { return }
+        let sentPasted = pasted?.text ?? ""
+        guard !prompt.isEmpty || !sent.isEmpty || !sentFiles.isEmpty || !sentPasted.isEmpty else { return }
         switch SlashCommands.parse(prompt, remote: sessionCommands, takes: takes) {
         case .text:
-            sendText(prompt, images: sent, files: sentFiles, delivery: delivery)
+            sendText(sentPasted.isEmpty ? prompt : sentPasted + "\n\n" + prompt,
+                     images: sent, files: sentFiles, delivery: delivery)
         case .action(.prompt(let command)):
             // Befehl einer Extension, ein Prompt-Template oder ein Skill.
-            sendText(command, images: sent, files: sentFiles, delivery: delivery)
+            sendText(sentPasted.isEmpty ? command : sentPasted + "\n\n" + command,
+                     images: sent, files: sentFiles, delivery: delivery)
         case .action(let action):
             guard sent.isEmpty, sentFiles.isEmpty else {
                 refusal = Refusal(message: "Bilder und Dateien lassen sich nicht mit einem Befehl senden.", text: prompt, delivery: delivery)
@@ -349,6 +419,8 @@ struct Composer: View {
         text = ""
         attachments = []
         files = []
+        pasted = nil
+        pastedExpanded = false
         sending = true
         Task {
             defer { sending = false }
@@ -362,7 +434,8 @@ struct Composer: View {
                 let prepared = sentFiles.map { PreparedFile(name: $0.name, mimeType: $0.mimeType, data: $0.data) }
                 try await client.prompt(prompt, images: images, files: prepared, to: sessionID, delivery: delivery)
             } catch {
-                // Text, Bilder und Dateien zurückgeben, damit nichts verloren geht.
+                // Text, Bilder, Dateien und eingefügter Text zurückgeben,
+                // damit nichts verloren geht.
                 if text.isEmpty { text = prompt }
                 if attachments.isEmpty { attachments = sent }
                 if files.isEmpty { files = sentFiles }
