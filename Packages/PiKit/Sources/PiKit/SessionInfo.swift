@@ -1,0 +1,182 @@
+import Foundation
+import PiProto
+
+public enum ThinkingLevel: Int, CaseIterable, Identifiable, Sendable {
+    case off = 1, minimal, low, medium, high, xhigh, max
+
+    public var id: Int { rawValue }
+
+    public var label: String {
+        switch self {
+        case .off: "Aus"
+        case .minimal: "Minimal"
+        case .low: "Niedrig"
+        case .medium: "Mittel"
+        case .high: "Hoch"
+        case .xhigh: "Sehr hoch"
+        case .max: "Maximum"
+        }
+    }
+
+    var proto: Pirc_V1alpha1_ThinkingLevel { .init(rawValue: rawValue) ?? .init() }
+}
+
+/// Eine Frage, die eine Extension in pis Terminal zeigt und auf die Person wartet.
+public struct SessionQuestion: Identifiable, Equatable, Sendable {
+    public enum Kind: Equatable, Sendable { case select, confirm, input, editor, custom, questionnaire, unknown }
+
+    public var id: String
+    public var kind: Kind
+    public var title: String
+    public var message: String
+    public var options: [String]
+    public var placeholder: String
+    /// Ob die App sie beantworten kann (sonst nur im Terminal).
+    public var answerable: Bool
+
+    init(_ q: Pirc_V1alpha1_Question) {
+        id = q.id
+        kind = switch q.kind.rawValue {
+        case 1: .select
+        case 2: .confirm
+        case 3: .input
+        case 4: .editor
+        case 5: .custom
+        case 6: .questionnaire
+        default: .unknown
+        }
+        title = q.title
+        message = q.message
+        options = q.options
+        placeholder = q.placeholder
+        // Fragebögen beantwortet diese App (noch) nicht.
+        answerable = q.answerable && kind != .questionnaire
+    }
+}
+
+public enum NoticeKind: Equatable, Sendable { case finished, failed, question }
+
+public struct SessionNotice: Equatable, Sendable {
+    public var number: UInt64
+    public var kind: NoticeKind
+    public var text: String
+}
+
+/// Was die App über eine laufende pi-Session weiß: aus ihrer Ankündigung
+/// (SessionAnnouncement) und dem Eintrag des Relays.
+public struct SessionInfo: Identifiable, Equatable, Sendable {
+    /// Der pi-Prozess: Host und Instanz. Bleibt gleich, wenn der Prozess die
+    /// Session wechselt (/new, /resume, /fork); dann beginnt der Chat neu.
+    public let id: String
+    /// pis Session-ID.
+    public var sessionID: String
+    public var hostLabel: String
+    public var hostname: String
+    public var name: String
+    public var firstPrompt: String
+    public var cwd: String
+    public var model: ModelRef?
+    public var thinking: ThinkingLevel?
+    public var working: Bool
+    public var compacting: Bool
+    public var startedAt: Date?
+    public var announcedAt: Date?
+    public var piVersion: String
+    public var extensionVersion: String
+    /// Die Requests, die die Session annimmt; leer bei alten Extensions.
+    public var requests: [String]
+    public var questions: [SessionQuestion]
+    public var notice: SessionNotice?
+    public var cost: Double?
+    public var contextTokens: UInt64?
+    public var contextWindow: UInt64
+    /// Ein Prozess, der nur Agents startet: keine Session.
+    public var startsAgents: Bool
+
+    /// Was die Liste als Titel zeigt.
+    public var title: String {
+        if !name.isEmpty { return name }
+        if !firstPrompt.isEmpty { return firstPrompt }
+        let folder = (cwd as NSString).lastPathComponent
+        return folder.isEmpty ? "Neue Session" : folder
+    }
+
+    /// Ordnername ohne Home-Präfix, z.B. `~/src/app`.
+    public var shortCwd: String {
+        let parts = cwd.split(separator: "/", omittingEmptySubsequences: true)
+        if parts.count >= 2, parts[0] == "Users" || parts[0] == "home" {
+            return "~/" + parts.dropFirst(2).joined(separator: "/")
+        }
+        return cwd
+    }
+
+    /// Anteil des Kontextfensters in Benutzung, 0...1.
+    public var contextUse: Double? {
+        guard let contextTokens, contextWindow > 0 else { return nil }
+        return min(1, Double(contextTokens) / Double(contextWindow))
+    }
+
+    /// Ob die Session den Request annimmt; alte Extensions sagen es nicht.
+    public func takes(_ request: String) -> Bool {
+        requests.isEmpty || requests.contains(request)
+    }
+
+    static func viewID(_ ref: SessionRef) -> String {
+        ref.hostKey.prefix(8).map { String(format: "%02x", $0) }.joined() + "-" + ref.instanceID
+    }
+
+    init(entry e: SessionEntry, announcement a: SessionAnnouncement) {
+        id = Self.viewID(e.session)
+        sessionID = e.session.sessionID
+        hostLabel = e.hostLabel
+        hostname = a.hostname
+        name = a.name
+        firstPrompt = a.firstPrompt
+        cwd = a.cwd
+        model = a.hasModel && !(a.model.provider.isEmpty && a.model.id.isEmpty) ? ModelRef(a.model) : nil
+        thinking = ThinkingLevel(rawValue: a.thinkingLevel.rawValue)
+        working = a.working
+        compacting = a.compacting
+        startedAt = a.hasStartedAt ? a.startedAt.dateOrNil : nil
+        announcedAt = e.hasAnnouncedAt ? e.announcedAt.dateOrNil : nil
+        piVersion = a.piVersion
+        extensionVersion = a.extensionVersion
+        requests = a.requests
+        questions = a.questions.map(SessionQuestion.init)
+        if a.hasNotice, let kind = Self.noticeKind(a.notice.kind.rawValue) {
+            notice = SessionNotice(number: a.notice.number, kind: kind, text: a.notice.text)
+        } else {
+            notice = nil
+        }
+        cost = a.hasCost ? a.cost : nil
+        contextTokens = a.hasContextTokens ? a.contextTokens : nil
+        contextWindow = a.contextWindow
+        startsAgents = a.startsAgents
+    }
+
+    private static func noticeKind(_ raw: Int) -> NoticeKind? {
+        switch raw {
+        case 1: .finished
+        case 2: .failed
+        case 3: .question
+        default: nil
+        }
+    }
+}
+
+/// Ein Modell, das pi gerade nutzen kann (Antwort auf ListModels).
+public struct ModelChoice: Identifiable, Equatable, Sendable {
+    public var model: ModelRef
+    public var reasoning: Bool
+    public var contextWindow: UInt64
+    public var images: Bool
+
+    public var id: String { model.provider + "/" + model.id }
+
+    init(_ m: Pirc_V1alpha1_ModelInfo) {
+        model = ModelRef(m.model)
+        reasoning = m.reasoning
+        contextWindow = m.contextWindow
+        images = m.images
+    }
+}

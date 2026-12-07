@@ -1,0 +1,121 @@
+import PiKit
+import SwiftUI
+
+/// Die laufenden pi-Sessions und, daneben oder darüber, die geöffnete.
+struct SessionsView: View {
+    @Environment(PiClient.self) private var client
+    @State private var selection: String?
+    @State private var showSettings = false
+
+    var body: some View {
+        NavigationSplitView {
+            List(selection: $selection) {
+                if !client.state.isReady {
+                    ConnectionBanner()
+                }
+                ForEach(client.sortedSessions) { s in
+                    SessionRow(session: s)
+                        .tag(s.id)
+                }
+            }
+            .overlay {
+                if client.state.isReady && client.sessions.isEmpty {
+                    ContentUnavailableView(
+                        "Keine pi-Session",
+                        systemImage: "terminal",
+                        description: Text("Starte pi auf dem Mac mit der PiRC-Extension.")
+                    )
+                }
+            }
+            .navigationTitle("pi")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Einstellungen", systemImage: "gearshape") { showSettings = true }
+                }
+            }
+            .refreshable { client.reconnectNow() }
+        } detail: {
+            if let selection, client.sessions[selection] != nil {
+                ChatView(sessionID: selection)
+                    .id(selection)
+            } else {
+                ContentUnavailableView("Session wählen", systemImage: "bubble.left.and.text.bubble.right")
+            }
+        }
+        .sheet(isPresented: $showSettings) {
+            NavigationStack { SettingsView() }
+        }
+        .onChange(of: client.sessions.keys.sorted()) { _, ids in
+            // Ist die geöffnete Session weg, zurück zur Liste.
+            if let selection, !ids.contains(selection) { self.selection = nil }
+        }
+    }
+}
+
+struct ConnectionBanner: View {
+    @Environment(PiClient.self) private var client
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            switch client.state {
+            case .connecting, .idle:
+                ProgressView()
+                Text("Verbinde mit dem Relay…")
+            case .offline(let reason):
+                Image(systemName: "wifi.exclamationmark").foregroundStyle(.orange)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Offline").bold()
+                    Text(reason).font(.footnote).foregroundStyle(.secondary)
+                    Button("Jetzt erneut versuchen") { client.reconnectNow() }
+                        .font(.footnote)
+                }
+            case .refused(let reason):
+                Image(systemName: "xmark.octagon").foregroundStyle(.red)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Vom Relay abgelehnt").bold()
+                    Text(reason).font(.footnote).foregroundStyle(.secondary)
+                    Button("Neu koppeln") { Task { await client.unpair() } }
+                        .font(.footnote)
+                }
+            case .ready:
+                EmptyView()
+            }
+        }
+        .padding(.vertical, 4)
+    }
+}
+
+struct SessionRow: View {
+    let session: SessionState
+
+    var body: some View {
+        let info = session.info
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                if info.working || info.compacting {
+                    ProgressView().controlSize(.mini)
+                } else if !info.questions.isEmpty {
+                    Image(systemName: "questionmark.bubble.fill").foregroundStyle(.orange)
+                }
+                Text(info.title).font(.headline).lineLimit(1)
+            }
+            Text(subtitle(info))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            if let notice = info.notice, !notice.text.isEmpty {
+                Text(notice.text)
+                    .font(.subheadline)
+                    .foregroundStyle(notice.kind == .failed ? .red : .primary)
+                    .lineLimit(2)
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    private func subtitle(_ info: SessionInfo) -> String {
+        var parts = [info.hostLabel.isEmpty ? info.hostname : info.hostLabel, info.shortCwd]
+        if let model = info.model { parts.append(model.displayName) }
+        return parts.filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+}

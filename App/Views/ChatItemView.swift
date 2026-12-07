@@ -1,0 +1,281 @@
+import PiKit
+import SwiftUI
+
+struct ChatItemView: View {
+    let item: ChatItem
+
+    var body: some View {
+        switch item.content {
+        case .user(let text, let images, let attachments, _):
+            UserBubble(text: text, images: images, attachments: attachments, pending: item.entryID == nil)
+        case .assistant(let blocks, let streaming, let stop, let error, _, _):
+            AssistantView(blocks: blocks, streaming: streaming, stop: stop, error: error)
+        case .tool(let name, let arguments, let progress, let outcome):
+            ToolView(name: name, arguments: arguments, progress: progress, outcome: outcome)
+        case .compaction(let summary, let tokensBefore):
+            SystemNote(icon: "arrow.down.right.and.arrow.up.left",
+                       title: "Kontext kompaktiert (vorher \(tokensBefore.formatted()) Tokens)", detail: summary)
+        case .branchSummary(let summary):
+            SystemNote(icon: "arrow.triangle.branch", title: "Zusammenfassung des verlassenen Zweigs", detail: summary)
+        case .notification(let level, let text):
+            Label(text, systemImage: level == .error ? "exclamationmark.octagon" : level == .warning ? "exclamationmark.triangle" : "info.circle")
+                .font(.footnote)
+                .foregroundStyle(level == .error ? .red : level == .warning ? .orange : .secondary)
+        case .extensionMessage(let type, let text, let images):
+            VStack(alignment: .leading, spacing: 6) {
+                if !type.isEmpty { Text(type).font(.caption).foregroundStyle(.secondary) }
+                MarkdownText(text: text)
+                ImageStrip(images: images)
+            }
+            .padding(10)
+            .background(.yellow.opacity(0.12), in: .rect(cornerRadius: 10))
+        }
+    }
+}
+
+struct UserBubble: View {
+    let text: String
+    let images: [ChatImage]
+    let attachments: [ChatAttachment]
+    let pending: Bool
+
+    var body: some View {
+        HStack {
+            Spacer(minLength: 40)
+            VStack(alignment: .trailing, spacing: 6) {
+                ImageStrip(images: images)
+                ForEach(attachments, id: \.self) { a in
+                    Label(a.name, systemImage: "doc").font(.caption)
+                }
+                if !text.isEmpty {
+                    Text(text)
+                        .textSelection(.enabled)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(Color.accentColor.opacity(pending ? 0.5 : 0.9), in: .rect(cornerRadius: 16))
+                        .foregroundStyle(.white)
+                }
+            }
+        }
+    }
+}
+
+struct AssistantView: View {
+    let blocks: [ContentBlock]
+    let streaming: Bool
+    let stop: StopReason?
+    let error: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
+                switch block.kind {
+                case .thinking:
+                    if !block.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        ThinkingView(text: block.text, streaming: streaming)
+                    }
+                case .text:
+                    MarkdownText(text: block.text)
+                }
+            }
+            if stop == .aborted {
+                Label("Abgebrochen", systemImage: "stop.circle").font(.footnote).foregroundStyle(.secondary)
+            }
+            if stop == .error || error != nil {
+                Label(error ?? "Das Modell ist fehlgeschlagen.", systemImage: "exclamationmark.triangle")
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+            }
+            if stop == .length {
+                Label("Antwort wegen Längenlimit abgeschnitten", systemImage: "scissors")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+struct ThinkingView: View {
+    let text: String
+    let streaming: Bool
+    @State private var expanded = false
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $expanded) {
+            Text(text)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } label: {
+            Label(streaming ? "Denkt nach…" : "Gedanken", systemImage: "brain")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+    }
+}
+
+struct ToolView: View {
+    let name: String
+    let arguments: String
+    let progress: String?
+    let outcome: ToolOutcome?
+    @State private var expanded = false
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $expanded) {
+            VStack(alignment: .leading, spacing: 8) {
+                if !arguments.isEmpty, arguments != "{}" {
+                    CodeBlock(language: "Argumente", code: Self.pretty(arguments))
+                }
+                if let outcome {
+                    if !outcome.diff.isEmpty {
+                        DiffView(diff: outcome.diff)
+                    } else if !outcome.text.isEmpty {
+                        CodeBlock(language: outcome.isError ? "Fehler" : "Ergebnis", code: Self.clip(outcome.text))
+                    }
+                    ImageStrip(images: outcome.images)
+                } else if let progress, !progress.isEmpty {
+                    CodeBlock(language: "Ausgabe bisher", code: Self.clip(progress))
+                }
+            }
+        } label: {
+            HStack(spacing: 8) {
+                status
+                Text(name.isEmpty ? "Tool" : name).font(.footnote.bold())
+                Text(Self.summary(name: name, arguments: arguments))
+                    .font(.footnote.monospaced())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Spacer(minLength: 0)
+                if let ms = outcome?.durationMs {
+                    Text(Self.took(ms)).font(.caption2).foregroundStyle(.tertiary)
+                }
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(.quaternary.opacity(0.35), in: .rect(cornerRadius: 8))
+    }
+
+    @ViewBuilder private var status: some View {
+        if let outcome {
+            let failed = outcome.isError || (outcome.exitCode ?? 0) != 0
+            Image(systemName: failed ? "xmark.circle.fill" : "checkmark.circle.fill")
+                .foregroundStyle(failed ? .red : .green)
+                .font(.footnote)
+        } else {
+            ProgressView().controlSize(.mini)
+        }
+    }
+
+    /// Das Wichtigste der Argumente in einer Zeile: Befehl oder Pfad.
+    static func summary(name: String, arguments: String) -> String {
+        guard let data = arguments.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
+        else { return arguments }
+        for key in ["command", "path", "file_path", "pattern", "query", "url"] {
+            if let v = obj[key] as? String { return v.replacingOccurrences(of: "\n", with: " ⏎ ") }
+        }
+        return obj.values.compactMap { $0 as? String }.first ?? ""
+    }
+
+    static func pretty(_ json: String) -> String {
+        guard let data = json.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data),
+              let out = try? JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]),
+              let text = String(data: out, encoding: .utf8)
+        else { return json }
+        return text
+    }
+
+    /// Lange Ausgaben kürzen, damit die Liste flüssig bleibt.
+    static func clip(_ text: String, lines: Int = 200) -> String {
+        let all = text.split(separator: "\n", omittingEmptySubsequences: false)
+        guard all.count > lines else { return text }
+        return all.prefix(lines).joined(separator: "\n") + "\n… \(all.count - lines) weitere Zeilen"
+    }
+
+    static func took(_ ms: UInt32) -> String {
+        ms < 10_000 ? String(format: "%.1fs", Double(ms) / 1000) : "\(ms / 1000)s"
+    }
+}
+
+struct DiffView: View {
+    let diff: String
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                    Text(line.isEmpty ? " " : line)
+                        .font(.caption.monospaced())
+                        .foregroundStyle(color(line))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(background(line))
+                }
+            }
+            .fixedSize(horizontal: true, vertical: false)
+        }
+        .padding(8)
+        .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 8))
+    }
+
+    private var lines: [String] {
+        diff.split(separator: "\n", omittingEmptySubsequences: false)
+            .map(String.init)
+            .filter { !$0.hasPrefix("---") && !$0.hasPrefix("+++") && !$0.hasPrefix("Index:") && !$0.hasPrefix("diff ") }
+    }
+
+    private func color(_ line: String) -> Color {
+        line.hasPrefix("@@") ? .secondary : .primary
+    }
+
+    private func background(_ line: String) -> Color {
+        if line.hasPrefix("+") { return .green.opacity(0.18) }
+        if line.hasPrefix("-") { return .red.opacity(0.18) }
+        return .clear
+    }
+}
+
+struct SystemNote: View {
+    let icon: String
+    let title: String
+    let detail: String
+    @State private var expanded = false
+
+    var body: some View {
+        DisclosureGroup(isExpanded: $expanded) {
+            MarkdownText(text: detail).font(.footnote)
+        } label: {
+            Label(title, systemImage: icon).font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+}
+
+struct ImageStrip: View {
+    let images: [ChatImage]
+
+    var body: some View {
+        if !images.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack {
+                    ForEach(Array(images.enumerated()), id: \.offset) { _, image in
+                        if let ui = UIImage(data: image.data) {
+                            Image(uiImage: ui)
+                                .resizable()
+                                .scaledToFit()
+                                .frame(maxHeight: 220)
+                                .clipShape(.rect(cornerRadius: 8))
+                        } else {
+                            Label("Bild nicht übertragen", systemImage: "photo")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

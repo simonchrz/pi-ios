@@ -1,0 +1,610 @@
+import Foundation
+import Observation
+import PiProto
+import SwiftProtobuf
+
+/// Ein Fehler, den die Oberfläche zeigen kann: von der Session, vom Relay
+/// oder hier entstanden (Timeout, keine Verbindung).
+public struct PiError: Error, LocalizedError, Equatable, Sendable {
+    public var code: ErrorCode
+    public var message: String
+
+    public init(code: ErrorCode, message: String) {
+        self.code = code
+        self.message = message
+    }
+
+    public var errorDescription: String? {
+        if !message.isEmpty { return message }
+        switch code {
+        case .busy: return "pi ist gerade beschäftigt."
+        case .timeout: return "Keine Antwort von pi."
+        case .sessionGone, .sessionNotFound: return "Die Session gibt es nicht mehr."
+        default: return "Fehler \(code.rawValue)"
+        }
+    }
+
+    static func notConnected() -> PiError { .init(code: .busy, message: "Keine Verbindung zum Relay.") }
+}
+
+/// Eine pi-Session, wie die App sie hält: ihre Infos und ihr Chat.
+@MainActor
+@Observable
+public final class SessionState: Identifiable {
+    public let id: String
+    public internal(set) var info: SessionInfo
+    public internal(set) var chat = Chat()
+
+    @ObservationIgnored var ref: SessionRef
+    /// Mit welcher Session dieser Verbindung zuletzt Attach gesendet wurde.
+    @ObservationIgnored var attachedRef: SessionRef?
+    /// Das letzte angewandte Event; nil, bis die History da ist.
+    @ObservationIgnored var lastSeq: UInt64?
+    /// Events, die kamen, während die History geholt wurde.
+    @ObservationIgnored var buffered: [SessionEvent]?
+    @ObservationIgnored var historyID: String?
+    @ObservationIgnored var endTask: Task<Void, Never>?
+
+    init(info: SessionInfo, ref: SessionRef) {
+        id = info.id
+        self.info = info
+        self.ref = ref
+    }
+}
+
+/// Der Client: Kopplung, Verbindung, Session-Liste, Chats und Requests.
+@MainActor
+@Observable
+public final class PiClient {
+    // MARK: Konstanten (wie web/core/client.ts im PiRC-Repo)
+
+    /// So lange darf ein Prozess ohne Session sein, bevor er als weg gilt.
+    static let endGrace: Duration = .seconds(3)
+    /// So lange wartet ein Request auf seine Antwort.
+    static let requestTimeout: Duration = .seconds(45)
+    /// So viele Einträge holt die History.
+    static let historyLimit: UInt32 = 200
+    /// So viele Sessions bleiben gleichzeitig verbunden.
+    static let maxAttached = 8
+
+    // MARK: Zustand für die Oberfläche
+
+    public private(set) var state: RelayState = .idle
+    public private(set) var sessions: [String: SessionState] = [:]
+    public private(set) var relayURL: URL?
+
+    public var isPaired: Bool { relayURL != nil }
+    public var publicKeyText: String { key?.publicKeyText ?? "" }
+
+    /// Arbeitende Sessions zuerst, dann die zuletzt gestarteten.
+    public var sortedSessions: [SessionState] {
+        sessions.values.sorted { a, b in
+            if a.info.working != b.info.working { return a.info.working }
+            let da = a.info.startedAt ?? .distantPast, db = b.info.startedAt ?? .distantPast
+            if da != db { return da > db }
+            return a.id < b.id
+        }
+    }
+
+    // MARK: Intern
+
+    private let store: SecretStore
+    private let connector: WebSocketConnector
+    private let deviceLabel: String
+    private let software: String
+    private var key: DeviceKey?
+    private var connection: RelayConnection?
+    /// Eine Session-Liste, die in mehreren Frames kommt.
+    private var listing: [SessionEntry]?
+    /// Die Sessions, deren Events die App will, zuletzt geöffnete zuletzt.
+    private var wanted: [String] = []
+    private var pending: [String: Pending] = [:]
+
+    private struct Pending {
+        let to: SessionRef
+        let continuation: CheckedContinuation<SessionMessage, Never>
+        let timeout: Task<Void, Never>
+    }
+
+    private struct StoredRelay: Codable {
+        var url: URL
+        var token: String?
+    }
+
+    private enum Names {
+        static let key = "device-key"
+        static let relay = "relay"
+    }
+
+    public init(store: SecretStore = KeychainStore(), connector: WebSocketConnector = URLSessionConnector(),
+                deviceLabel: String, software: String = "pi-ios/0.1.0") {
+        self.store = store
+        self.connector = connector
+        self.deviceLabel = deviceLabel
+        self.software = software
+        if let raw = try? store.read(Names.key), let k = try? DeviceKey(rawRepresentation: raw) {
+            key = k
+        }
+        if let data = try? store.read(Names.relay), let relay = try? JSONDecoder().decode(StoredRelay.self, from: data) {
+            relayURL = relay.url
+            makeConnection(relay)
+        }
+    }
+
+    // MARK: - Kopplung
+
+    /// Koppelt die App mit einem Relay. Der erste Login registriert den
+    /// Schlüssel mit dem Token; danach ist das Token verbraucht.
+    public func pair(with link: JoinLink) throws {
+        disconnect()
+        reset()
+        // Ein neuer Schlüssel je Kopplung: das Relay kennt den alten vielleicht noch.
+        let k = DeviceKey()
+        try store.write(Names.key, k.rawRepresentation)
+        key = k
+        let relay = StoredRelay(url: link.relay, token: link.token)
+        try store.write(Names.relay, try JSONEncoder().encode(relay))
+        relayURL = link.relay
+        makeConnection(relay)
+        connect()
+    }
+
+    /// Meldet das Gerät beim Relay ab (LeaveRelay), wenn verbunden, und
+    /// vergisst Relay und Schlüssel.
+    public func unpair() async {
+        if state.isReady {
+            let requestID = UUID().uuidString
+            var leave = Pirc_V1alpha1_LeaveRelay()
+            leave.requestID = requestID
+            send(.leaveRelay(leave))
+            // Kurz warten, damit der Frame rausgeht; die Antwort ist egal.
+            try? await Task.sleep(for: .milliseconds(300))
+        }
+        disconnect()
+        reset()
+        try? store.delete(Names.relay)
+        try? store.delete(Names.key)
+        key = nil
+        relayURL = nil
+        connection = nil
+        state = .idle
+    }
+
+    private func makeConnection(_ relay: StoredRelay) {
+        guard let key else { return }
+        let c = RelayConnection(
+            options: .init(url: relay.url, key: key, label: deviceLabel, software: software),
+            token: relay.token,
+            connector: connector
+        )
+        c.onState = { [weak self] in self?.onState($0) }
+        c.onFrame = { [weak self] in self?.onFrame($0) }
+        c.onRegistered = { [weak self] in self?.tokenUsed() }
+        connection = c
+    }
+
+    private func tokenUsed() {
+        guard let relayURL else { return }
+        try? store.write(Names.relay, (try? JSONEncoder().encode(StoredRelay(url: relayURL, token: nil))) ?? Data())
+    }
+
+    // MARK: - Verbindung
+
+    public func connect() { connection?.start() }
+
+    public func disconnect() { connection?.stop() }
+
+    public func reconnectNow() { connection?.reconnectNow() }
+
+    private func reset() {
+        for s in sessions.values { s.endTask?.cancel() }
+        sessions = [:]
+        wanted = []
+        listing = nil
+        failAllPending("Verbindung getrennt")
+    }
+
+    private func onState(_ new: RelayState) {
+        state = new
+        switch new {
+        case .ready:
+            // Ein frischer Login: das Relay kennt keine Attachments mehr.
+            listing = nil
+            for s in sessions.values {
+                s.attachedRef = nil
+                s.historyID = nil
+            }
+            send(.subscribeSessions(.init()))
+        case .connecting:
+            break
+        default:
+            failAllPending("Verbindung zum Relay verloren")
+            for s in sessions.values { s.historyID = nil }
+        }
+    }
+
+    @discardableResult
+    private func send(_ body: Frame.OneOf_Body) -> Bool {
+        var f = Frame()
+        f.body = body
+        return connection?.send(f) ?? false
+    }
+
+    // MARK: - Frames
+
+    func onFrame(_ f: Frame) {
+        switch f.body {
+        case .sessionList(let l):
+            var all = listing ?? []
+            all.append(contentsOf: l.sessions)
+            if l.more {
+                listing = all
+                return
+            }
+            listing = nil
+            var seen = Set<String>()
+            for e in all { if let id = upsert(e) { seen.insert(id) } }
+            for s in sessions.values where !seen.contains(s.id) { endSoon(s) }
+        case .sessionUpdated(let u):
+            upsert(u.entry)
+        case .sessionEnded(let e):
+            if let s = sessions[SessionInfo.viewID(e.session)], s.ref.sessionID == e.session.sessionID {
+                endSoon(s)
+            }
+        case .routed(let r):
+            onRouted(r.session, r.payload)
+        case .error(let e):
+            // Ein Fehler des Relays zu einem Request (z.B. SESSION_NOT_FOUND bei Routed).
+            if !e.requestID.isEmpty, let p = pending.removeValue(forKey: e.requestID) {
+                p.timeout.cancel()
+                p.continuation.resume(returning: Self.errorReply(e.requestID, e.code, e.message))
+            }
+        default:
+            break
+        }
+    }
+
+    @discardableResult
+    private func upsert(_ e: SessionEntry) -> String? {
+        guard e.hasSession, let a = try? SessionAnnouncement(serializedBytes: e.payload) else { return nil }
+        let info = SessionInfo(entry: e, announcement: a)
+        // Ein Prozess, der nur Agents startet, ist keine Session.
+        guard !info.startsAgents else { return nil }
+
+        guard let s = sessions[info.id] else {
+            let s = SessionState(info: info, ref: e.session)
+            sessions[info.id] = s
+            if wanted.contains(s.id) { attach(s) }
+            return info.id
+        }
+
+        let back = s.endTask != nil
+        s.endTask?.cancel()
+        s.endTask = nil
+        if s.info != info { s.info = info }
+
+        if s.ref.sessionID != e.session.sessionID {
+            // Der Prozess hat die Session gewechselt: der Chat beginnt neu.
+            failPending(to: s.ref, "Die Session wurde ersetzt.")
+            s.ref = e.session
+            s.chat = Chat()
+            s.lastSeq = nil
+            s.buffered = nil
+            s.historyID = nil
+            if wanted.contains(s.id) { attach(s) }
+        } else {
+            s.ref = e.session
+            // Nach einem Reconnect (unserem oder dem des Hosts) neu verbinden und aufholen.
+            if wanted.contains(s.id), back || s.attachedRef == nil {
+                s.historyID = nil
+                attach(s)
+            }
+        }
+        return info.id
+    }
+
+    private func endSoon(_ s: SessionState) {
+        s.endTask?.cancel()
+        s.endTask = Task { [weak self] in
+            try? await Task.sleep(for: Self.endGrace)
+            guard !Task.isCancelled, let self, self.sessions[s.id] === s else { return }
+            self.sessions[s.id] = nil
+            self.failPending(to: s.ref, "Die Session wurde beendet.")
+        }
+    }
+
+    // MARK: - Sessions öffnen
+
+    /// Holt den Chat einer Session und hält ihn live. Höchstens `maxAttached`
+    /// bleiben verbunden; die am längsten nicht geöffnete wird getrennt.
+    public func open(_ id: String) {
+        wanted.removeAll { $0 == id }
+        wanted.append(id)
+        while wanted.count > Self.maxAttached {
+            let old = wanted.removeFirst()
+            if let s = sessions[old], let ref = s.attachedRef {
+                var d = Pirc_V1alpha1_Detach()
+                d.session = ref
+                send(.detach(d))
+                s.attachedRef = nil
+            }
+        }
+        guard let s = sessions[id], state.isReady else { return }
+        if s.attachedRef == nil || !(s.attachedRef!.sameSession(as: s.ref)) {
+            attach(s)
+        } else if s.lastSeq == nil, s.historyID == nil {
+            fetchHistory(s)
+        }
+    }
+
+    private func attach(_ s: SessionState) {
+        guard state.isReady else { return }
+        var a = Pirc_V1alpha1_Attach()
+        a.session = s.ref
+        send(.attach(a))
+        s.attachedRef = s.ref
+        fetchHistory(s)
+    }
+
+    private func fetchHistory(_ s: SessionState) {
+        guard s.historyID == nil else { return }
+        if s.buffered == nil { s.buffered = [] }
+        s.chat.loading = true
+        let requestID = UUID().uuidString
+        s.historyID = requestID
+        let after = s.chat.lastEntryID
+        var h = Pirc_V1alpha1_HistoryRequest()
+        h.requestID = requestID
+        h.limit = Self.historyLimit
+        if let after { h.afterEntryID = after }
+        Task {
+            let reply = await request(s, .historyRequest(h), requestID: requestID)
+            guard sessions[s.id] === s, s.historyID == requestID else { return }
+            s.historyID = nil
+            guard case .history(let history) = reply.body else {
+                // Beim nächsten Reconnect oder Öffnen erneut; bis dahin bleibt, was da ist.
+                s.chat.loading = false
+                s.buffered = nil
+                return
+            }
+            s.chat.apply(history: history, after: after)
+            s.lastSeq = history.seq
+            let later = s.buffered ?? []
+            s.buffered = nil
+            for ev in later { apply(ev, to: s) }
+        }
+    }
+
+    private func onRouted(_ ref: SessionRef, _ payload: Data) {
+        guard let m = try? SessionMessage(serializedBytes: payload) else { return }
+        if case .event(let ev) = m.body {
+            guard let s = sessions[SessionInfo.viewID(ref)], s.ref.sessionID == ref.sessionID else { return }
+            if s.buffered != nil {
+                s.buffered!.append(ev)
+            } else {
+                apply(ev, to: s)
+            }
+            return
+        }
+        let requestID = m.answeredRequestID
+        guard !requestID.isEmpty, let p = pending[requestID], p.to.sameSession(as: ref) else { return }
+        pending[requestID] = nil
+        p.timeout.cancel()
+        p.continuation.resume(returning: m)
+    }
+
+    private func apply(_ ev: SessionEvent, to s: SessionState) {
+        if let last = s.lastSeq {
+            if ev.seq <= last { return }
+            if ev.seq != last + 1 {
+                // Events verpasst: History neu holen, was inzwischen kommt, puffern.
+                s.lastSeq = nil
+                s.buffered = [ev]
+                fetchHistory(s)
+                return
+            }
+        }
+        s.lastSeq = ev.seq
+        let at = ev.at.dateOrNil ?? Date()
+        switch ev.body {
+        case .item(let item):
+            s.chat.apply(item)
+        case .assistantDelta(let d):
+            s.chat.apply(delta: d, at: at)
+        case .toolProgress(let p):
+            s.chat.apply(progress: p)
+        case .branchChanged:
+            // Die Session ist im Baum woanders: ein anderer Verlauf.
+            s.lastSeq = nil
+            s.buffered = []
+            fetchHistory(s)
+        case .extensionUi(let ui):
+            s.chat.apply(extensionUI: ui)
+        case .workingChanged(let w):
+            // Kommt vor der neuen Ankündigung: sofort zeigen.
+            s.info.working = w.working
+        default:
+            break
+        }
+    }
+
+    // MARK: - Requests
+
+    private func request(_ s: SessionState, _ body: SessionMessage.OneOf_Body, requestID: String) async -> SessionMessage {
+        var m = SessionMessage()
+        m.requestID = requestID
+        m.body = body
+        var r = Pirc_V1alpha1_Routed()
+        r.session = s.ref
+        guard let payload: Data = try? m.serializedBytes() else {
+            return Self.errorReply(requestID, .internal, "Request nicht kodierbar")
+        }
+        r.payload = payload
+        let to = s.ref
+        return await withCheckedContinuation { c in
+            guard send(.routed(r)) else {
+                c.resume(returning: Self.errorReply(requestID, .busy, "Keine Verbindung zum Relay."))
+                return
+            }
+            let timeout = Task { [weak self] in
+                try? await Task.sleep(for: Self.requestTimeout)
+                guard !Task.isCancelled, let self, let p = self.pending.removeValue(forKey: requestID) else { return }
+                p.continuation.resume(returning: Self.errorReply(requestID, .timeout, "Keine Antwort von pi."))
+            }
+            pending[requestID] = Pending(to: to, continuation: c, timeout: timeout)
+        }
+    }
+
+    /// Schickt einen Request und wirft, wenn die Antwort ein Error ist.
+    private func ask(_ id: String, _ name: String, requestID: String = UUID().uuidString,
+                     _ make: (String) -> SessionMessage.OneOf_Body) async throws -> SessionMessage {
+        guard let s = sessions[id] else { throw PiError(code: .sessionGone, message: "Die Session gibt es nicht mehr.") }
+        guard s.info.takes(name) else {
+            throw PiError(code: .invalid, message: "Die pi-Extension dieser Session (\(s.info.extensionVersion)) kann das nicht. Bitte aktualisieren.")
+        }
+        guard state.isReady else { throw PiError.notConnected() }
+        let reply = await request(s, make(requestID), requestID: requestID)
+        if case .error(let e) = reply.body { throw PiError(code: e.code, message: e.message) }
+        return reply
+    }
+
+    private func failPending(to ref: SessionRef, _ message: String) {
+        for (id, p) in pending where p.to.sameSession(as: ref) {
+            pending[id] = nil
+            p.timeout.cancel()
+            p.continuation.resume(returning: Self.errorReply(id, .sessionGone, message))
+        }
+    }
+
+    private func failAllPending(_ message: String) {
+        let all = pending
+        pending = [:]
+        for (id, p) in all {
+            p.timeout.cancel()
+            p.continuation.resume(returning: Self.errorReply(id, .sessionGone, message))
+        }
+    }
+
+    private static func errorReply(_ requestID: String, _ code: ErrorCode, _ message: String) -> SessionMessage {
+        var e = ProtoError()
+        e.code = code
+        e.message = message
+        e.requestID = requestID
+        var m = SessionMessage()
+        m.requestID = requestID
+        m.body = .error(e)
+        return m
+    }
+
+    // MARK: - Aktionen
+
+    public enum Delivery: Sendable {
+        /// Läuft pi gerade, wird der Prompt nach dem Turn ausgeführt.
+        case followUp
+        /// Läuft pi gerade, unterbricht der Prompt den Turn.
+        case steer
+    }
+
+    /// Schickt einen Prompt. Er erscheint sofort im Chat und wird ersetzt,
+    /// sobald pi ihn bestätigt.
+    public func prompt(_ text: String, to id: String, delivery: Delivery = .followUp) async throws {
+        let requestID = UUID().uuidString
+        sessions[id]?.chat.addPending(text: text, requestID: requestID)
+        do {
+            _ = try await ask(id, "prompt", requestID: requestID) { _ in
+                var p = Pirc_V1alpha1_Prompt()
+                p.requestID = requestID
+                p.text = text
+                p.delivery = .init(rawValue: delivery == .steer ? 1 : 2) ?? .init()
+                return .prompt(p)
+            }
+        } catch {
+            sessions[id]?.chat.removePending(requestID: requestID)
+            throw error
+        }
+    }
+
+    public func abort(_ id: String) async throws {
+        _ = try await ask(id, "abort") { rid in
+            var a = Pirc_V1alpha1_Abort()
+            a.requestID = rid
+            return .abort(a)
+        }
+    }
+
+    public func models(_ id: String) async throws -> (models: [ModelChoice], current: ModelRef?) {
+        let reply = try await ask(id, "list_models") { rid in
+            var l = Pirc_V1alpha1_ListModels()
+            l.requestID = rid
+            return .listModels(l)
+        }
+        guard case .models(let m) = reply.body else { throw PiError(code: .internal, message: "Unerwartete Antwort") }
+        return (m.models.map(ModelChoice.init), m.hasCurrent ? ModelRef(m.current.model) : nil)
+    }
+
+    public func setModel(_ model: ModelRef, for id: String) async throws {
+        _ = try await ask(id, "set_model") { rid in
+            var s = Pirc_V1alpha1_SetModel()
+            s.requestID = rid
+            s.model = model.proto
+            return .setModel(s)
+        }
+    }
+
+    public func setThinking(_ level: ThinkingLevel, for id: String) async throws {
+        _ = try await ask(id, "set_thinking_level") { rid in
+            var s = Pirc_V1alpha1_SetThinkingLevel()
+            s.requestID = rid
+            s.level = level.proto
+            return .setThinkingLevel(s)
+        }
+    }
+
+    public func compact(_ id: String) async throws {
+        _ = try await ask(id, "compact") { rid in
+            var c = Pirc_V1alpha1_Compact()
+            c.requestID = rid
+            return .compact(c)
+        }
+    }
+
+    public func newSession(_ id: String) async throws {
+        _ = try await ask(id, "new_session") { rid in
+            var n = Pirc_V1alpha1_NewSession()
+            n.requestID = rid
+            return .newSession(n)
+        }
+    }
+
+    public func rename(_ id: String, to name: String) async throws {
+        _ = try await ask(id, "rename") { rid in
+            var r = Pirc_V1alpha1_Rename()
+            r.requestID = rid
+            r.name = name
+            return .rename(r)
+        }
+    }
+
+    public enum AnswerValue: Sendable {
+        case option(Int)
+        case confirmed(Bool)
+        case text(String)
+        case dismissed
+    }
+
+    /// Beantwortet eine Frage, die pi im Terminal zeigt.
+    public func answer(_ questionID: String, with value: AnswerValue, in id: String) async throws {
+        _ = try await ask(id, "answer") { rid in
+            var a = Pirc_V1alpha1_Answer()
+            a.requestID = rid
+            a.questionID = questionID
+            switch value {
+            case .option(let i): a.value = .option(UInt32(i))
+            case .confirmed(let b): a.value = .confirmed(b)
+            case .text(let t): a.value = .text(t)
+            case .dismissed: a.value = .dismissed(true)
+            }
+            return .answer(a)
+        }
+    }
+}

@@ -1,1 +1,69 @@
 # pi-ios
+
+Native iOS-App (SwiftUI) für den Coding-Agent [pi](https://pi.dev), über ein
+selbst gehostetes [PiRC](https://pirc.dev)-Relay. Ersetzt die Bedienung über
+die PiRC-Web-App im Browser.
+
+```
+iPhone (diese App) ──ws://──▶ pirc-relay ◀──ws://── pi + PiRC-Extension (Mac)
+```
+
+Die App spricht das Relay-Protokoll `v1alpha1` direkt: Protobuf-Frames über
+WebSocket, Login mit einem Ed25519-Schlüssel, der in der Keychain liegt. Ein
+self-hosted Relay verschlüsselt nicht Ende-zu-Ende; gedacht ist die App fürs
+Heimnetz.
+
+## Funktionen
+
+- Koppeln per `pirc://join`-Link (QR-Code scannen oder einfügen)
+- Liste der laufenden pi-Sessions mit Status, Modell und letzter Meldung
+- Chat mit Live-Streaming: Text, Thinking, Tool-Aufrufe mit Ausgabe und Diffs
+- Prompts senden (nach dem Turn oder sofort als Steer), Turn stoppen
+- Fragen von pi beantworten (Auswahl, Bestätigung, Eingabe)
+- Modell und Thinking-Level wählen, kompaktieren, neue Session, umbenennen
+
+Nicht enthalten: Push-Benachrichtigungen (laufen bei PiRC über dessen eigenen
+APNs-Gateway), Bilder/Dateien senden, neue Agents starten, Session-Baum.
+
+## Aufbau
+
+| Pfad | Inhalt |
+|---|---|
+| `Packages/PiKit` | Protokoll-Kern ohne UI: Verbindung, Login, Sessions, Chat-Modell, Requests. Mit Tests (Swift Testing). |
+| `Packages/PiKit/Sources/PiProto/Generated` | Aus `Proto/` erzeugte Swift-Typen (nicht von Hand ändern) |
+| `App` | SwiftUI-App |
+| `Proto` | Protokoll-Definitionen aus `pirc-dev/pirc` (Tag `v0.5.1`, MIT) |
+| `project.yml` | XcodeGen-Projektbeschreibung, daraus `PiApp.xcodeproj` |
+
+## Bauen
+
+Xcode 27.3, iOS 18 oder neuer.
+
+```sh
+brew install xcodegen protobuf swift-protobuf   # nur zum Neu-Erzeugen nötig
+scripts/generate-proto.sh                        # nach Änderungen in Proto/
+xcodegen                                         # nach Änderungen an project.yml
+open PiApp.xcodeproj
+```
+
+Für ein echtes iPhone in Xcode unter *Signing & Capabilities* das eigene Team
+wählen.
+
+Tests des Kerns:
+
+```sh
+cd Packages/PiKit && swift test
+```
+
+## Koppeln
+
+Auf dem Mac, auf dem das Relay läuft (Pfade wie in `~/pirc`):
+
+```sh
+PIRC_RELAY_DATA_DIR=~/pirc/data ~/pirc/bin/pirc-relay add-client \
+  --url ws://<mac-ip>:8443 --label iphone
+```
+
+Den QR-Code mit der Kamera oder in der App scannen, oder den Link einfügen.
+Er gilt 15 Minuten (`--ttl 1h` für länger) und nur einmal. Die App erscheint
+danach in `pirc-relay list` unter dem Label.

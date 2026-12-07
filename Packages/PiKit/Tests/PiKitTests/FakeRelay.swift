@@ -1,0 +1,205 @@
+import CryptoKit
+import Foundation
+import PiProto
+@testable import PiKit
+
+/// Eine WebSocket-Verbindung im Speicher.
+final class FakeSocket: WebSocket, @unchecked Sendable {
+    private let lock = NSLock()
+    private var inbox: [Data] = []
+    private var waiter: CheckedContinuation<Data, Error>?
+    private var closed = false
+    let onSend: @Sendable (FakeSocket, Data) -> Void
+
+    init(onSend: @escaping @Sendable (FakeSocket, Data) -> Void) {
+        self.onSend = onSend
+    }
+
+    func send(_ data: Data) async throws {
+        if lock.withLock({ closed }) { throw SocketClosed(code: 1006, reason: "closed") }
+        onSend(self, data)
+    }
+
+    func receive() async throws -> Data {
+        try await withCheckedThrowingContinuation { c in
+            lock.lock()
+            if !inbox.isEmpty {
+                let d = inbox.removeFirst()
+                lock.unlock()
+                c.resume(returning: d)
+            } else if closed {
+                lock.unlock()
+                c.resume(throwing: SocketClosed(code: 1006, reason: "closed"))
+            } else {
+                waiter = c
+                lock.unlock()
+            }
+        }
+    }
+
+    func push(_ frame: Pirc_V1alpha1_Frame) {
+        let data: Data = try! frame.serializedBytes()
+        lock.lock()
+        if let w = waiter {
+            waiter = nil
+            lock.unlock()
+            w.resume(returning: data)
+        } else {
+            inbox.append(data)
+            lock.unlock()
+        }
+    }
+
+    func ping() async throws {}
+
+    func close() { close(code: 1000, reason: "") }
+
+    func close(code: Int, reason: String) {
+        lock.lock()
+        closed = true
+        let w = waiter
+        waiter = nil
+        lock.unlock()
+        w?.resume(throwing: SocketClosed(code: code, reason: reason))
+    }
+}
+
+/// Ein Relay mit einer pi-Session, gerade genug für die Tests des Clients.
+final class FakeRelay: WebSocketConnector, @unchecked Sendable {
+    let hostKey = Data(repeating: 7, count: 32)
+    let lock = NSLock()
+    var validTokens: Set<String> = ["tok"]
+    var registered: Set<Data> = []
+    var helloTokens: [String] = []
+    var sockets: [FakeSocket] = []
+    var prompts: [String] = []
+    private var nonce = Data()
+    private var clientKey = Data()
+    private var seq: UInt64 = 5
+
+    var ref: Pirc_V1alpha1_SessionRef {
+        var r = Pirc_V1alpha1_SessionRef()
+        r.hostKey = hostKey
+        r.sessionID = "s1"
+        r.instanceID = "i1"
+        return r
+    }
+
+    func connect(to url: URL, maxMessageBytes: Int) -> WebSocket {
+        let s = FakeSocket { [weak self] socket, data in self?.handle(socket, data) }
+        lock.withLock { sockets.append(s) }
+        return s
+    }
+
+    private func frame(_ body: Pirc_V1alpha1_Frame.OneOf_Body) -> Pirc_V1alpha1_Frame {
+        var f = Pirc_V1alpha1_Frame()
+        f.body = body
+        return f
+    }
+
+    private func routed(_ m: Pirc_V1alpha1_SessionMessage) -> Pirc_V1alpha1_Frame {
+        var r = Pirc_V1alpha1_Routed()
+        r.session = ref
+        r.payload = try! m.serializedBytes()
+        return frame(.routed(r))
+    }
+
+    private func handle(_ socket: FakeSocket, _ data: Data) {
+        let f = try! Pirc_V1alpha1_Frame(serializedBytes: data)
+        lock.lock(); defer { lock.unlock() }
+        switch f.body {
+        case .hello(let h):
+            helloTokens.append(h.registrationToken)
+            clientKey = h.publicKey
+            nonce = Data((0..<32).map { _ in UInt8.random(in: 0...255) })
+            var c = Pirc_V1alpha1_Challenge()
+            c.nonce = nonce
+            socket.push(frame(.challenge(c)))
+            _ = h
+        case .auth(let a):
+            var signed = Data("pirc-auth-v1alpha1".utf8)
+            signed.append(0)
+            signed.append(nonce)
+            let pub = try! Curve25519.Signing.PublicKey(rawRepresentation: clientKey)
+            let token = helloTokens.last ?? ""
+            guard pub.isValidSignature(a.signature, for: signed),
+                  registered.contains(clientKey) || validTokens.remove(token) != nil
+            else {
+                var e = Pirc_V1alpha1_Error()
+                e.code = .init(rawValue: 10)!
+                e.message = "token invalid"
+                socket.push(frame(.error(e)))
+                return
+            }
+            registered.insert(clientKey)
+            var w = Pirc_V1alpha1_Welcome()
+            w.protocolVersion = .init(rawValue: 1)!
+            w.maxFrameBytes = 16 << 20
+            socket.push(frame(.welcome(w)))
+        case .subscribeSessions:
+            var a = Pirc_V1alpha1_SessionAnnouncement()
+            a.name = "Test"
+            a.cwd = "/Users/simon/src/app"
+            a.requests = ["prompt", "abort", "history_request"]
+            var e = Pirc_V1alpha1_SessionEntry()
+            e.session = ref
+            e.hostLabel = "macbook"
+            e.payload = try! a.serializedBytes()
+            var l = Pirc_V1alpha1_SessionList()
+            l.sessions = [e]
+            socket.push(frame(.sessionList(l)))
+        case .routed(let r):
+            let m = try! Pirc_V1alpha1_SessionMessage(serializedBytes: r.payload)
+            switch m.body {
+            case .historyRequest(let h):
+                var u = Pirc_V1alpha1_UserMessage()
+                u.text = "erste Frage"
+                var it = Pirc_V1alpha1_ConversationItem()
+                it.entryID = "e1"
+                it.turnID = "e1"
+                it.body = .userMessage(u)
+                var hist = Pirc_V1alpha1_History()
+                hist.requestID = h.requestID
+                hist.items = [it]
+                hist.seq = seq
+                var reply = Pirc_V1alpha1_SessionMessage()
+                reply.body = .history(hist)
+                socket.push(routed(reply))
+            case .prompt(let p):
+                prompts.append(p.text)
+                // Wie die Extension: erst das Event, dann Accepted.
+                seq += 1
+                var u = Pirc_V1alpha1_UserMessage()
+                u.text = p.text
+                u.requestID = p.requestID
+                var it = Pirc_V1alpha1_ConversationItem()
+                it.entryID = "e2"
+                it.turnID = "e2"
+                it.body = .userMessage(u)
+                var ev = Pirc_V1alpha1_SessionEvent()
+                ev.seq = seq
+                ev.body = .item(it)
+                var evMsg = Pirc_V1alpha1_SessionMessage()
+                evMsg.body = .event(ev)
+                socket.push(routed(evMsg))
+                var acc = Pirc_V1alpha1_Accepted()
+                acc.requestID = p.requestID
+                var accMsg = Pirc_V1alpha1_SessionMessage()
+                accMsg.body = .accepted(acc)
+                socket.push(routed(accMsg))
+            case .abort(let a):
+                var e = Pirc_V1alpha1_Error()
+                e.code = .init(rawValue: 8)!
+                e.message = "nichts zu stoppen"
+                e.requestID = a.requestID
+                var reply = Pirc_V1alpha1_SessionMessage()
+                reply.body = .error(e)
+                socket.push(routed(reply))
+            default:
+                break
+            }
+        default:
+            break
+        }
+    }
+}

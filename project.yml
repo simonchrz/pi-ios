@@ -1,0 +1,56 @@
+name: PiApp
+options:
+  bundleIdPrefix: de.simonchrz
+  deploymentTarget:
+    iOS: "18.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGN_STYLE: Automatic
+packages:
+  PiKit:
+    path: Packages/PiKit
+targets:
+  PiApp:
+    type: application
+    platform: iOS
+    sources:
+      - App
+    dependencies:
+      - package: PiKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: de.simonchrz.pi-ios
+        PRODUCT_NAME: pi
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: pi
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
+        INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
+        INFOPLIST_KEY_NSCameraUsageDescription: Zum Scannen des Kopplungs-QR-Codes von pirc-relay.
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: pi verbindet sich mit dem PiRC-Relay in deinem Heimnetz.
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+    info:
+      path: App/Info.plist
+      properties:
+        # ws:// ohne TLS ins Heimnetz erlauben (Relay läuft plaintext im LAN).
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        CFBundleURLTypes:
+          - CFBundleURLName: de.simonchrz.pi-ios.join
+            CFBundleURLSchemes: [pirc]
+schemes:
+  PiApp:
+    build:
+      targets:
+        PiApp: all
+    run:
+      config: Debug
+    test:
+      config: Debug
