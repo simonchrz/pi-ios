@@ -7,10 +7,11 @@ struct Composer: View {
     let sessionID: String
     let working: Bool
     let onError: (String) -> Void
+    /// Gehört dem Chat, damit ein Tipp in den Verlauf die Tastatur schließt.
+    var focus: FocusState<ChatFocus?>.Binding
     @Environment(PiClient.self) private var client
     @State private var text = ""
     @State private var sending = false
-    @FocusState private var focused: Bool
 
     private var canSend: Bool {
         !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !sending && client.state.isReady
@@ -20,7 +21,7 @@ struct Composer: View {
         HStack(alignment: .bottom, spacing: 8) {
             TextField(working ? "Nachricht für danach…" : "Nachricht an pi…", text: $text, axis: .vertical)
                 .lineLimit(1...8)
-                .focused($focused)
+                .focused(focus, equals: .composer)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
                 .background(.background, in: .rect(cornerRadius: 18))

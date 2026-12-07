@@ -1,6 +1,12 @@
 import PiKit
 import SwiftUI
 
+/// Welches Eingabefeld im Chat die Tastatur hat.
+enum ChatFocus: Hashable {
+    case composer
+    case question(String)
+}
+
 /// Der Chat einer Session mit Eingabe, Fragen und Aktionen.
 struct ChatView: View {
     let sessionID: String
@@ -14,6 +20,7 @@ struct ChatView: View {
     @State private var following = true
     @State private var atBottom = true
     @State private var scrolling = false
+    @FocusState private var focus: ChatFocus?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var session: SessionState? { client.sessions[sessionID] }
@@ -81,6 +88,9 @@ struct ChatView: View {
             }
         }
         .scrollDismissesKeyboard(.interactively)
+        // Ein Tipp in den Verlauf schließt die Tastatur. Gleichzeitig, damit
+        // Knöpfe, aufklappbare Tool-Zeilen und Links weiter reagieren.
+        .simultaneousGesture(TapGesture().onEnded { focus = nil })
         .overlay {
             if session.chat.loading && session.chat.items.isEmpty {
                 ProgressView("Lade Verlauf…")
@@ -92,9 +102,9 @@ struct ChatView: View {
                     StatusLine(ui: ui)
                 }
                 ForEach(info.questions) { q in
-                    QuestionCard(question: q, sessionID: sessionID, onError: { error = $0 })
+                    QuestionCard(question: q, sessionID: sessionID, onError: { error = $0 }, focus: $focus)
                 }
-                Composer(sessionID: sessionID, working: info.working, onError: { error = $0 })
+                Composer(sessionID: sessionID, working: info.working, onError: { error = $0 }, focus: $focus)
             }
             .background(.bar)
         }

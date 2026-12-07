@@ -6,6 +6,7 @@ struct QuestionCard: View {
     let question: SessionQuestion
     let sessionID: String
     let onError: (String) -> Void
+    var focus: FocusState<ChatFocus?>.Binding
     @Environment(PiClient.self) private var client
     @State private var input = ""
     @State private var busy = false
@@ -51,6 +52,7 @@ struct QuestionCard: View {
             HStack {
                 TextField(question.placeholder.isEmpty ? "Antwort" : question.placeholder, text: $input)
                     .textFieldStyle(.roundedBorder)
+                    .focused(focus, equals: .question(question.id))
                 Button("Senden") { answer(.text(input)) }
                     .buttonStyle(.borderedProminent)
                     .disabled(input.isEmpty)
