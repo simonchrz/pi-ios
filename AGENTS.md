@@ -22,10 +22,22 @@ Voraussetzungen: Xcode 27.3, iOS 18+. Für `make proto` zusätzlich
 | Pfad | Inhalt |
 |---|---|
 | `App` | SwiftUI-App, Views |
-| `Packages/PiKit` | Protokoll-Kern ohne UI: Verbindung, Login, Sessions, Chat-Modell, Requests. Hat Tests. |
+| `Packages/PiKit` | Protokoll-Kern ohne UI: Verbindung, Login, Sessions, Chat-Modell, Requests, Fragebogen, Relay-Verwaltung. Hat Tests. |
 | `Packages/PiKit/Sources/PiProto/Generated` | **Generiert** aus `Proto/` — nie von Hand ändern, stattdessen `make proto`. |
 | `Proto` | Protokoll-Definitionen aus `pirc-dev/pirc` (Tag `v0.5.1`, MIT) — upstream spiegeln, nicht frei ändern. |
 | `project.yml` | XcodeGen-Beschreibung; `PiApp.xcodeproj` ist daraus erzeugt, nicht von Hand anfassen. |
+
+## Was der Client kann
+
+- Sessions listen, öffnen, beenden (Swipe in der Liste; beim Beenden wird ein
+  beschäftigter pi erst abgebrochen).
+- Chatten: Fragen stellen, Bilder und Dateien anhängen (als Chunks, das Relay
+  limitiert Framegrößen), Fragebögen beantworten.
+- Tool-Aufrufe im Verlauf als einklappbare Gruppen; lange Nachrichten und
+große eingefügte Texte werden zugeklappt dargestellt.
+- Zwischenablage einfügen (+-Menü) — nimmt Bild, Datei oder Text an.
+- Relay-Verwaltung in den Einstellungen (nur wenn gekoppelt): wartende
+  Rechner freigeben/ablehnen, Geräte umbenennen/entfernen, Token ausstellen.
 
 ## Hinweise
 
@@ -34,7 +46,13 @@ Voraussetzungen: Xcode 27.3, iOS 18+. Für `make proto` zusätzlich
 - `PiApp.xcodeproj` und `PiProto/Generated` sind Artefakte; Änderungen dort
   gehen beim nächsten `make` verloren.
 - Logik gehört in `Packages/PiKit` (testbar), nicht in die App-Views.
-- Signing fürs echte iPhone läuft in Xcode (*Signing & Capabilities*), nicht
-  im Repo.
+- Die App sieht nur die öffentliche PiKit-Oberfläche, nicht die Protokoll-
+  Typen; nach draussen gehen immer eigene Info-Typen (`SessionInfo`,
+  `RelayAdmin`).
+- Signing fürs echte iPhone läuft über `make run` (Team und Goal aus dem
+  Makefile), nicht im Repo.
+- Tests: `make test`; vor jedem Commit mindestens einmal.
+- Neue Frames erst gegen `Proto/` prüfen, dann `make proto`; der Relay
+  antwortet auf unbekannte Frames mit `internal`.
 
 Details und Koppeln des Clients ans Relay: siehe `README.md`.
