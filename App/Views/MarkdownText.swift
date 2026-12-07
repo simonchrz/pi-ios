@@ -4,33 +4,76 @@ import SwiftUI
 /// Markdown, wie Modelle es schreiben: Absätze mit Inline-Formatierung,
 /// Überschriften, Listen und Codeblöcke (Aufteilung: `MarkdownBlock`).
 struct MarkdownText: View {
-    let text: String
+    let revealed: RevealedText
+
+    init(text: String) {
+        revealed = RevealedText(text: text, freshUTF8: text.utf8.count, opacity: 1)
+    }
+
+    init(_ revealed: RevealedText) {
+        self.revealed = revealed
+    }
 
     var body: some View {
+        let blocks = MarkdownBlock.parse(revealed.text)
+        // Die Blöcke vor dem neuesten Stück: Was davon gleich blieb, steht.
+        let settled = revealed.settledPrefix.map { MarkdownBlock.parse(String($0)) }
         VStack(alignment: .leading, spacing: 8) {
-            // Beim Streaming wächst nur der letzte Block. Die anderen sind
+            // Beim Streaming ändert sich nur der letzte Block. Die anderen sind
             // gleich geblieben; .equatable() spart ihnen Parsen und Layout.
-            ForEach(Array(MarkdownBlock.parse(text).enumerated()), id: \.offset) { _, block in
-                MarkdownBlockView(block: block).equatable()
+            ForEach(Array(blocks.enumerated()), id: \.offset) { i, block in
+                MarkdownBlockView(block: block, fresh: settled.flatMap { fresh(block, at: i, settled: $0) })
+                    .equatable()
             }
         }
         .textSelection(.enabled)
     }
+
+    /// Wie Block `i` eingeblendet wird, oder nil, wenn er ganz steht.
+    private func fresh(_ block: MarkdownBlock, at i: Int, settled: [MarkdownBlock]) -> MarkdownBlockView.Fresh? {
+        if i < settled.count - 1 || (i < settled.count && settled[i] == block) { return nil }
+        return .init(before: i < settled.count ? settled[i] : nil, opacity: revealed.opacity)
+    }
 }
 
 struct MarkdownBlockView: View, Equatable {
+    /// Ein Block, an den gerade etwas angehängt wurde.
+    struct Fresh: Equatable {
+        /// Der Block vor dem neuen Stück; nil, wenn der Block ganz neu ist.
+        var before: MarkdownBlock?
+        var opacity: Double
+    }
+
     let block: MarkdownBlock
+    var fresh: Fresh?
 
     var body: some View {
         switch block {
         case .code(let language, let code):
-            CodeBlock(language: language, code: code)
+            CodeBlock(language: language, code: code, fresh: fresh)
         case .heading(let level, let line):
-            Text(Self.inline(line))
+            text(Self.inline(line), before: fresh?.before.flatMap(\.headingText).map(Self.inline))
                 .font(level <= 1 ? .title3.bold() : level == 2 ? .headline : .subheadline.bold())
         case .paragraph(let para):
-            Text(Self.inline(para))
+            text(Self.inline(para), before: fresh?.before.flatMap(\.paragraphText).map(Self.inline))
         }
+    }
+
+    /// Der Text mit dem neuen Stück eingeblendet. Was schon stand, bleibt ruhig.
+    private func text(_ full: AttributedString, before: AttributedString?) -> some View {
+        Self.fading(full, before: before, fresh: fresh)
+    }
+
+    static func fading(_ full: AttributedString, before: AttributedString?, fresh: Fresh?) -> some View {
+        guard let fresh else { return Text(full).fadingIn(1) }
+        let old = before.map { String($0.characters) } ?? ""
+        // Hat das neue Stück die Formatierung davor verändert (etwa ein
+        // schließendes **), lässt sich der alte Teil nicht abtrennen: dann
+        // ohne Einblenden, statt Stehendes flackern zu lassen.
+        guard String(full.characters).hasPrefix(old) else { return Text(full).fadingIn(1) }
+        let split = full.characters.index(full.startIndex, offsetBy: old.count)
+        return Text(settled: AttributedString(full[..<split]), fresh: AttributedString(full[split...]))
+            .fadingIn(fresh.opacity)
     }
 
     static func inline(_ text: String) -> AttributedString {
@@ -39,9 +82,16 @@ struct MarkdownBlockView: View, Equatable {
     }
 }
 
+private extension MarkdownBlock {
+    var paragraphText: String? { if case .paragraph(let t) = self { t } else { nil } }
+    var headingText: String? { if case .heading(_, let t) = self { t } else { nil } }
+    var codeText: String? { if case .code(_, let c) = self { c } else { nil } }
+}
+
 struct CodeBlock: View {
     let language: String
     let code: String
+    var fresh: MarkdownBlockView.Fresh?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -49,7 +99,9 @@ struct CodeBlock: View {
                 Text(language).font(.caption2).foregroundStyle(.secondary)
             }
             ScrollView(.horizontal, showsIndicators: false) {
-                Text(code)
+                MarkdownBlockView.fading(AttributedString(code),
+                                         before: fresh?.before.flatMap(\.codeText).map(AttributedString.init),
+                                         fresh: fresh)
                     .font(.footnote.monospaced())
                     .fixedSize(horizontal: true, vertical: false)
             }

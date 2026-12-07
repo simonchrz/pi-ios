@@ -14,6 +14,7 @@ struct ChatView: View {
     @State private var following = true
     @State private var atBottom = true
     @State private var scrolling = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var session: SessionState? { client.sessions[sessionID] }
 
@@ -67,7 +68,10 @@ struct ChatView: View {
             CGSize(width: geo.containerSize.height, height: geo.contentSize.height)
         } action: { old, new in
             // Inhalt wächst (Streaming) oder die Tastatur kommt: unten bleiben.
-            if following, !scrolling, new != old { position.scrollTo(edge: .bottom) }
+            if following, !scrolling, new != old {
+                // Text kommt in Stücken: sanft nachziehen statt springen.
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { position.scrollTo(edge: .bottom) }
+            }
         }
         .onChange(of: session.chat.items.last?.id) { _, _ in
             // Eigener Prompt: wieder ans Ende, auch wenn vorher nach oben gescrollt.

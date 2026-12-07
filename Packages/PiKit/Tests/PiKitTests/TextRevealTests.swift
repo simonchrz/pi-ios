@@ -3,71 +3,120 @@ import Testing
 @testable import PiKit
 
 @Suite struct TextRevealTests {
-    let frame = 1.0 / 60
+    /// Spielt einen Stream durch: zu den Zeiten in `chunks` kommt Text dazu,
+    /// dazwischen läuft die Ansicht mit 60 Bildern pro Sekunde. Gibt die
+    /// aufgedeckten Stücke zurück.
+    func reveal(_ chunks: [(at: TimeInterval, text: String)], until end: TimeInterval, finishAt: TimeInterval? = nil) -> [String] {
+        var reveal = TextReveal(showing: "")
+        var received = ""
+        var pieces: [String] = []
+        var shown = 0
+        var now = 0.0
+        var next = chunks.startIndex
+        while now <= end {
+            while next < chunks.endIndex, chunks[next].at <= now {
+                received += chunks[next].text
+                next += 1
+            }
+            let streaming = finishAt.map { now < $0 } ?? true
+            let visible = reveal.advance(in: received, at: now, streaming: streaming)
+            if visible.utf8.count > shown {
+                pieces.append(String(visible.utf8.dropFirst(shown))!)
+                shown = visible.utf8.count
+            }
+            now += 1.0 / 60
+        }
+        return pieces
+    }
+
+    /// Wortweise wie pi es schickt: alle 50 ms ein Token.
+    func tokens(_ text: String, every interval: TimeInterval = 0.05) -> [(at: TimeInterval, text: String)] {
+        var out: [(TimeInterval, String)] = []
+        var word = ""
+        for c in text {
+            word.append(c)
+            if c == " " { out.append((Double(out.count) * interval, word)); word = "" }
+        }
+        if !word.isEmpty { out.append((Double(out.count) * interval, word)) }
+        return out
+    }
 
     @Test func showsInitialTextAtOnce() {
         var reveal = TextReveal(showing: "Hallo")
-        #expect(reveal.isCaughtUp(with: "Hallo"))
-        #expect(reveal.advance(in: "Hallo", by: frame, streaming: true) == "Hallo")
+        #expect(reveal.isSettled(with: "Hallo", at: 0))
+        #expect(reveal.advance(in: "Hallo", at: 0, streaming: true) == "Hallo")
     }
 
-    @Test func burstAppearsOverSeveralFrames() {
+    @Test func revealsSentenceBySentence() {
+        let text = "Das ist der erste Satz. Hier kommt der zweite! Und ein dritter? Ja."
+        let pieces = reveal(tokens(text), until: 2, finishAt: 1.5)
+        #expect(pieces == ["Das ist der erste Satz. ", "Hier kommt der zweite! ", "Und ein dritter? ", "Ja."])
+    }
+
+    @Test func abbreviationsAndNumbersDoNotEndSentences() {
+        let text = "Nimm z.B. Version 3.5 und am 3. Dezember bzw. später das Update. Fertig "
+        let pieces = reveal([(0, text)], until: 1)
+        #expect(pieces.first == "Nimm z.B. Version 3.5 und am 3. Dezember bzw. später das Update. ")
+    }
+
+    @Test func longSentenceIsRevealedAtWordBoundaryAfterTimeout() {
+        // Ein Satz ohne Ende, ein Wort alle 50 ms.
+        let words = tokens(String(repeating: "lang ", count: 40))
+        let pieces = reveal(words, until: 1.0)
+        #expect(pieces.count >= 2)
+        // Erstes Stück erst nach dem Warten, und nie mitten im Wort.
+        #expect(pieces.allSatisfy { $0.hasSuffix(" ") })
+        #expect(pieces.first!.split(separator: " ").count >= Int(TextReveal.maxHold / 0.05))
+    }
+
+    @Test func unfinishedWordIsHeldBack() {
         var reveal = TextReveal(showing: "")
-        let burst = String(repeating: "Wort ", count: 20) // 100 Zeichen auf einmal
-        var lengths: [Int] = []
-        while !reveal.isCaughtUp(with: burst) {
-            lengths.append(reveal.advance(in: burst, by: frame, streaming: true).count)
-        }
-        // Weder auf einen Schlag noch zäh: in rund 0,1 bis 0,4 s.
-        #expect(lengths.count > 6)
-        #expect(Double(lengths.count) * frame < 0.4)
-        // Jeder Frame zeigt mehr, keiner springt um mehr als ein Fünftel.
-        #expect(zip(lengths, lengths.dropFirst()).allSatisfy { $1 > $0 })
-        #expect(lengths.first! <= 20)
+        _ = reveal.advance(in: "Donaudampfschifff", at: 0, streaming: true)
+        #expect(reveal.advance(in: "Donaudampfschifff", at: 1, streaming: true) == "")
     }
 
-    @Test func catchesUpFasterWhenMessageIsDone() {
-        let text = String(repeating: "x", count: 200)
-        func frames(streaming: Bool) -> Int {
-            var reveal = TextReveal(showing: "")
-            var n = 0
-            while !reveal.isCaughtUp(with: text) { _ = reveal.advance(in: text, by: frame, streaming: streaming); n += 1 }
-            return n
-        }
-        #expect(frames(streaming: false) < frames(streaming: true))
-    }
-
-    @Test func longPauseDoesNotJump() {
+    @Test func restAppearsWhenMessageIsDone() {
         var reveal = TextReveal(showing: "")
-        let shown = reveal.advance(in: String(repeating: "a", count: 300), by: 5, streaming: true)
-        #expect(shown.count < 150)
+        _ = reveal.advance(in: "Erster Satz. Rest ohne Ende", at: 0, streaming: true)
+        #expect(reveal.advance(in: "Erster Satz. Rest ohne Ende", at: 0.01, streaming: false) == "Erster Satz. Rest ohne Ende")
     }
 
-    @Test func sameFrameTwiceDoesNotAdvance() {
-        var reveal = TextReveal(showing: "ab")
-        #expect(reveal.advance(in: "abcdef", by: 0, streaming: true) == "ab")
+    @Test func linesAndCodeAreRevealedLineByLine() {
+        let text = "- eins\n- zwei\n\n```swift\nlet a = 1\nlet b = 2\n```\n"
+        let pieces = reveal([(0, text)], until: 2)
+        #expect(pieces == ["- eins\n", "- zwei\n\n", "```swift\n", "let a = 1\n", "let b = 2\n", "```\n"])
     }
 
-    @Test func neverSplitsCharacters() {
+    @Test func newPieceFadesInAndNextWaitsForIt() {
         var reveal = TextReveal(showing: "")
-        let text = "👩‍👩‍👧 Grüße 🇩🇪"
-        var seen: [Substring] = []
-        while !reveal.isCaughtUp(with: text) { seen.append(reveal.advance(in: text, by: frame / 4, streaming: true)) }
-        #expect(seen.first == "👩‍👩‍👧")
-        #expect(seen.last == text[...])
+        let text = "Eins. Zwei. "
+        #expect(reveal.advance(in: text, at: 0, streaming: true) == "Eins. ")
+        #expect(reveal.freshUTF8 == 0)
+        #expect(reveal.fadeProgress(at: TextReveal.fadeDuration / 2) == 0.5)
+        #expect(reveal.advance(in: text, at: TextReveal.fadeDuration / 2, streaming: true) == "Eins. ")
+        #expect(reveal.advance(in: text, at: TextReveal.fadeDuration, streaming: true) == text)
+        #expect(reveal.freshUTF8 == "Eins. ".utf8.count)
+        #expect(!reveal.isSettled(with: text, at: TextReveal.fadeDuration))
+        #expect(reveal.isSettled(with: text, at: 2 * TextReveal.fadeDuration))
+    }
+
+    @Test func umlautsAndEmojiStayWhole() {
+        let text = "Grüße aus Köln 👩‍👩‍👧 und 🇩🇪 sowieso "
+        let pieces = reveal(tokens(text), until: 2)
+        #expect(pieces.joined() == text)
+        #expect(pieces.allSatisfy { $0.hasSuffix(" ") })
     }
 
     @Test func replacedTextFallsBackToCharacterBoundary() {
-        var reveal = TextReveal(showing: "aé")       // é: 2 Bytes
-        _ = reveal.advance(in: "a😀xyz", by: frame, streaming: true) // Position liegt mitten im Emoji
-        #expect(reveal.shownUTF8 >= 1)
-        let shown = reveal.advance(in: "a😀xyz", by: frame, streaming: true)
-        #expect("a😀xyz".hasPrefix(shown))
+        var reveal = TextReveal(showing: "aé")                  // é: 2 Bytes
+        let shown = reveal.advance(in: "a😀 xyz", at: 0, streaming: true) // Position mitten im Emoji
+        #expect("a😀 xyz".hasPrefix(shown))
+        #expect(reveal.advance(in: "a😀 xyz", at: 1, streaming: false) == "a😀 xyz")
     }
 
     @Test func shrinkingTextIsShownWhole() {
         var reveal = TextReveal(showing: "länger")
-        #expect(reveal.advance(in: "kurz", by: frame, streaming: false) == "kurz")
+        #expect(reveal.advance(in: "kurz", at: 0, streaming: true) == "kurz")
     }
 }
 

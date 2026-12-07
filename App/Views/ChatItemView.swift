@@ -78,7 +78,7 @@ struct AssistantView: View {
                     }
                 case .text:
                     RevealingText(text: block.text, streaming: streaming) { shown in
-                        MarkdownText(text: shown)
+                        MarkdownText(shown)
                     }
                 }
             }
@@ -107,7 +107,9 @@ struct ThinkingView: View {
     var body: some View {
         DisclosureGroup(isExpanded: $expanded) {
             RevealingText(text: text, streaming: streaming) { shown in
-                Text(shown)
+                MarkdownBlockView.fading(AttributedString(shown.text),
+                                         before: shown.settledPrefix.map { AttributedString(String($0)) },
+                                         fresh: .init(before: nil, opacity: shown.opacity))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
