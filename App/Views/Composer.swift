@@ -86,9 +86,10 @@ struct Composer: View {
         return SlashCommands.suggestions(for: text, in: commands)
     }
 
+    /// Auch ohne Verbindung: der Prompt wird dann vorgemerkt.
     private var canSend: Bool {
         ComposerLogic.canSend(text: text, attachments: attachments.count, files: files.count,
-                              chip: pasted?.text, sending: sending, ready: client.state.isReady)
+                              chip: pasted?.text, sending: sending, ready: client.isPaired)
     }
 
     var body: some View {

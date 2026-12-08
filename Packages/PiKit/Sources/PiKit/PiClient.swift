@@ -38,6 +38,8 @@ public final class SessionState: Identifiable {
     public internal(set) var acceptsImages: Bool?
     /// Die Befehle aus ListCommands; nil, solange unbekannt.
     public internal(set) var commands: [SlashCommand]?
+    /// Ein vorgemerkter Prompt, den pi nach dem Wiederverbinden abgelehnt hat.
+    public internal(set) var queueError: String?
 
     @ObservationIgnored var ref: SessionRef
     /// Für welches Modell acceptsImages gilt oder gerade erfragt wird.
@@ -157,6 +159,10 @@ public final class PiClient {
     private var relayPending: [String: Waiting<Result<Frame?, PiError>>] = [:]
     /// Sessions, die ein Launch gestartet hat: launch_id → Session.
     private var launched: [String: String] = [:]
+    /// Prompts, die auf die Verbindung warten, je Session (PromptQueue.swift).
+    var outbox: [String: [QueuedPrompt]] = [:]
+    @ObservationIgnored var flushing: Set<String> = []
+    @ObservationIgnored var sentWaiters: [String: CheckedContinuation<Result<Void, PiError>, Never>] = [:]
     /// launch_ids in der Reihenfolge, in der sie kamen: die ältesten fallen zuerst.
     private var launchOrder: [String] = []
     private var launchWaiters: [String: Waiting<String?>] = [:]
@@ -296,6 +302,7 @@ public final class PiClient {
         for c in relayPending.values { c.resume(.failure(.notConnected())) }
         relayPending = [:]
         failAllPending("Verbindung getrennt")
+        dropOutbox(nil, PiError.notConnected())
     }
 
     private func onState(_ new: RelayState) {
@@ -344,8 +351,14 @@ public final class PiClient {
             for e in all { if let id = upsert(e) { seen.insert(id) } }
             for s in sessions.values where !seen.contains(s.id) { endSoon(s) }
             for l in launchers.values where !seen.contains(l.id) { launchers[l.id] = nil }
+            // Vorgemerktes für Sessions, die es nicht mehr gibt, fällt weg;
+            // der Rest geht jetzt raus.
+            for id in outbox.keys where !seen.contains(id) {
+                dropOutbox(id, PiError(code: .sessionGone, message: "Die Session gibt es nicht mehr."))
+            }
+            for id in outbox.keys { flushOutbox(id) }
         case .sessionUpdated(let u):
-            upsert(u.entry)
+            if let id = upsert(u.entry) { flushOutbox(id) }
         case .sessionEnded(let e):
             let id = SessionInfo.viewID(e.session)
             if let s = sessions[id], s.ref.sessionID == e.session.sessionID {
@@ -421,6 +434,9 @@ public final class PiClient {
         guard let s = sessions[info.id] else {
             let s = SessionState(info: info, ref: e.session)
             sessions[info.id] = s
+            // Was vor dem Start der App vorgemerkt wurde (Antwort aus einer
+            // Mitteilung), steht im Chat, bis es raus ist.
+            for q in outbox[s.id] ?? [] { s.chat.addPending(q) }
             if wanted.contains(s.id) { attach(s) }
             return info.id
         }
@@ -468,6 +484,7 @@ public final class PiClient {
             guard !Task.isCancelled, let self, self.sessions[s.id] === s else { return }
             self.sessions[s.id] = nil
             self.failPending(to: s.ref, "Die Session wurde beendet.")
+            self.dropOutbox(s.id, PiError(code: .sessionGone, message: "Die Session wurde beendet."))
         }
     }
 
@@ -756,53 +773,81 @@ public final class PiClient {
     /// sobald pi ihn bestätigt. `files` gehen vorher als AttachmentChunks.
     public func prompt(_ text: String, images: [PreparedImage] = [], files: [PreparedFile] = [],
                        to id: String, delivery: Delivery = .followUp) async throws {
+        _ = try await submit(text, images: images, files: files, to: id, delivery: delivery)
+    }
+
+    /// Prüft und sendet einen Prompt oder merkt ihn vor, wenn keine
+    /// Verbindung besteht (oder sie beim Senden abriss). Vorgemerkte gehen
+    /// beim Wiederverbinden der Reihe nach raus (`flushOutbox`).
+    /// `waitForSession`: eine Session, die der Client (noch) nicht kennt,
+    /// ist kein Fehler; der Prompt wartet auf ihre Ankündigung.
+    func submit(_ text: String, images: [PreparedImage], files: [PreparedFile],
+                to id: String, delivery: Delivery,
+                waitForSession: Bool = false) async throws -> (requestID: String, queued: Bool) {
         let room = try imageRoom(for: text)
         let imageBytes = images.reduce(0) { $0 + $1.data.count }
         if imageBytes > room {
             throw ImagePreparationError.tooLarge(bytes: imageBytes, limit: room)
         }
-        if !files.isEmpty {
-            guard sessions[id]?.info.requests.contains("attachment_chunk") ?? false else {
-                throw PiError(code: .invalid,
-                             message: "Die pi-Extension dieser Session kann keine Dateien anhängen. Bitte aktualisieren.")
-            }
+        if !files.isEmpty, let s = sessions[id], !s.info.requests.contains("attachment_chunk") {
+            throw PiError(code: .invalid,
+                         message: "Die pi-Extension dieser Session kann keine Dateien anhängen. Bitte aktualisieren.")
         }
-        let requestID = UUID().uuidString
-        sessions[id]?.chat.addPending(text: text, images: images.map(\.chatImage),
-                                      attachments: files.map(\.chatAttachment), requestID: requestID)
+        guard sessions[id] != nil || !state.isReady || waitForSession else {
+            throw PiError(code: .sessionGone, message: "Die Session gibt es nicht mehr.")
+        }
+        let q = QueuedPrompt(requestID: UUID().uuidString, text: text, images: images, files: files, delivery: delivery)
+        sessions[id]?.chat.addPending(q)
+        // Ohne Verbindung, Session noch unbekannt, oder es warten schon
+        // ältere: hinten anstellen.
+        if !state.isReady || sessions[id] == nil || !(outbox[id]?.isEmpty ?? true) {
+            enqueue(q, for: id)
+            return (q.requestID, true)
+        }
         do {
-            for file in files { sendChunks(file, requestID: requestID, to: id) }
-            _ = try await ask(id, "prompt", requestID: requestID) { _ in
-                var p = Pirc_V1alpha1_Prompt()
-                p.requestID = requestID
-                p.text = text
-                p.images = images.map { i in
-                    var img = Pirc_V1alpha1_Image()
-                    img.mimeType = i.mimeType
-                    img.data = i.data
-                    return img
-                }
-                p.delivery = .init(rawValue: delivery == .steer ? 1 : 2) ?? .init()
-                p.attachments = files.map { f in
-                    var a = Pirc_V1alpha1_Attachment()
-                    a.id = f.id
-                    a.name = f.name
-                    a.mimeType = f.effectiveMimeType
-                    a.size = f.size
-                    return a
-                }
-                return .prompt(p)
-            }
+            try await deliver(q, to: id)
+            return (q.requestID, false)
+        } catch where !state.isReady {
+            // Die Verbindung riss beim Senden ab. Dieselbe request_id macht
+            // ein erneutes Senden unschädlich, falls pi ihn schon hatte.
+            enqueue(q, for: id)
+            return (q.requestID, true)
         } catch {
-            sessions[id]?.chat.removePending(requestID: requestID)
+            sessions[id]?.chat.removePending(requestID: q.requestID)
             throw error
+        }
+    }
+
+    /// Schickt einen Prompt samt Datei-Chunks und wartet auf Accepted.
+    func deliver(_ q: QueuedPrompt, to id: String) async throws {
+        for file in q.files { sendChunks(file, requestID: q.requestID, to: id) }
+        _ = try await ask(id, "prompt", requestID: q.requestID) { _ in
+            var p = Pirc_V1alpha1_Prompt()
+            p.requestID = q.requestID
+            p.text = q.text
+            p.images = q.images.map { i in
+                var img = Pirc_V1alpha1_Image()
+                img.mimeType = i.mimeType
+                img.data = i.data
+                return img
+            }
+            p.delivery = .init(rawValue: q.delivery == .steer ? 1 : 2) ?? .init()
+            p.attachments = q.files.map { f in
+                var a = Pirc_V1alpha1_Attachment()
+                a.id = f.id
+                a.name = f.name
+                a.mimeType = f.effectiveMimeType
+                a.size = f.size
+                return a
+            }
+            return .prompt(p)
         }
     }
 
     /// Schickt die Bytes einer Datei als AttachmentChunks, jeder Frame
     /// höchstens `imageByteLimit` Bytes groß (Relay-Limit abzüglich
     /// Reserve). Ohne Antwort; das Prompt-Ergebnis trägt das Resultat.
-    private func sendChunks(_ file: PreparedFile, requestID: String, to id: String) {
+    func sendChunks(_ file: PreparedFile, requestID: String, to id: String) {
         guard let s = sessions[id] else { return }
         let chunkBytes = max(1, imageByteLimit)
         var offset: UInt64 = 0

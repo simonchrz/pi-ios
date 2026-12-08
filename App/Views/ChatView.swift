@@ -150,6 +150,22 @@ struct ChatView: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
+                let queued = client.queuedPrompts(for: sessionID)
+                if queued > 0 {
+                    HStack(spacing: 8) {
+                        Image(systemName: "clock")
+                        Text(queued == 1 ? "1 Nachricht wartet auf die Verbindung"
+                                         : "\(queued) Nachrichten warten auf die Verbindung")
+                        Spacer(minLength: 4)
+                        Button("Verwerfen", role: .destructive) { client.discardQueued(for: sessionID) }
+                            .font(.footnote)
+                    }
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal)
+                    .padding(.vertical, 6)
+                    .transition(.opacity)
+                }
                 if info.compacting {
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.small)
@@ -226,6 +242,12 @@ struct ChatView: View {
             TextField("Name", text: $newName)
             Button("Abbrechen", role: .cancel) {}
             Button("Speichern") { run { try await client.rename(sessionID, to: newName) } }
+        }
+        .onChange(of: session.queueError) { _, message in
+            // Ein vorgemerkter Prompt, den pi nach dem Wiederverbinden ablehnte.
+            guard let message else { return }
+            error = "Vorgemerkte Nachricht nicht gesendet: \(message)"
+            client.clearQueueError(for: sessionID)
         }
         .alert("Fehler", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button("OK", role: .cancel) {}

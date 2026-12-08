@@ -108,6 +108,8 @@ final class FakeRelay: WebSocketConnector, @unchecked Sendable {
     var historyAfter: [String] = []
     /// Nach jedem Prompt den Turn mit WorkingChanged(false) beenden.
     var finishTurns = false
+    /// Prompts mit diesem Text lehnt die Session ab (INVALID).
+    var rejectedPrompts: Set<String> = []
     var renames: [String] = []
     /// Weitere Requests, die die Session annimmt.
     var extraRequests: [String] = []
@@ -404,6 +406,14 @@ final class FakeRelay: WebSocketConnector, @unchecked Sendable {
                 reply.body = .models(models)
                 socket.push(routed(reply))
             case .prompt(let p):
+                if rejectedPrompts.contains(p.text) {
+                    var e = Pirc_V1alpha1_Error()
+                    e.code = .init(rawValue: 4)!
+                    e.message = "abgelehnt: \(p.text)"
+                    e.requestID = p.requestID
+                    reply(.error(e))
+                    break
+                }
                 prompts.append(p.text)
                 promptImages.append(p.images)
                 promptAttachments.append(p.attachments)
