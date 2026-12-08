@@ -88,6 +88,11 @@ public final class PiClient {
     private let software: String
     private var key: DeviceKey?
     var connection: RelayConnection?
+    /// Ob die App verbunden sein will (Vordergrund), unabhängig vom Netz.
+    private var wantsConnection = false
+    /// Das letzte gemeldete Netz und, falls es keins fürs Relay ist, warum.
+    private var netPath: NetPath?
+    private var networkPause: String?
     /// Eine Session-Liste, die in mehreren Frames kommt.
     private var listing: [SessionEntry]?
     /// Die Sessions, deren Events die App will, zuletzt geöffnete zuletzt.
@@ -224,9 +229,43 @@ public final class PiClient {
 
     // MARK: - Verbindung
 
-    public func connect() { connection?.start() }
+    /// Verbindet, sobald das Netz es erlaubt (`networkChanged`).
+    public func connect() {
+        wantsConnection = true
+        if let networkPause {
+            state = .offline(reason: networkPause)
+        } else {
+            connection?.start()
+        }
+    }
 
-    public func disconnect() { connection?.stop() }
+    public func disconnect() {
+        wantsConnection = false
+        connection?.stop()
+    }
+
+    /// Das Netz des Geräts hat sich geändert (NetworkMonitor). Zurück im
+    /// WLAN wird sofort verbunden statt nach dem Backoff; ohne passendes
+    /// Netz ruhen die Versuche, statt endlos zu scheitern.
+    public func networkChanged(_ path: NetPath) {
+        let action = NetworkGate.decide(previous: netPath, current: path,
+                                        relayIsLocal: relayURL.map(NetworkGate.isLocal) ?? false,
+                                        ready: state.isReady)
+        netPath = path
+        switch action {
+        case .none:
+            break
+        case .pause(let reason):
+            networkPause = reason
+            connection?.stop()
+            if wantsConnection, connection != nil { state = .offline(reason: reason) }
+        case .reconnect:
+            let paused = networkPause != nil
+            networkPause = nil
+            guard wantsConnection else { return }
+            if paused { connection?.start() } else { connection?.reconnectNow() }
+        }
+    }
 
     public func reconnectNow() { connection?.reconnectNow() }
 

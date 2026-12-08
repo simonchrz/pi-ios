@@ -86,6 +86,29 @@ private func eventually(_ what: String, _ condition: () -> Bool) async throws {
         client.disconnect()
     }
 
+    @Test func ruhtOhneWLANUndVerbindetBeiRückkehrSofort() async throws {
+        let relay = FakeRelay()
+        let client = PiClient(store: MemoryStore(), connector: relay, deviceLabel: "test")
+        try client.pair(with: JoinLink(relay: URL(string: "ws://192.168.178.69:8443/v1alpha1")!, token: "tok"))
+        try await eventually("verbunden") { client.state == .ready }
+
+        client.networkChanged(NetPath(satisfied: true, usesLAN: false))
+        #expect(client.state == .offline(reason: NetworkGate.noLAN))
+        // Auch der Wechsel in den Vordergrund verbindet nicht ohne WLAN.
+        client.connect()
+        #expect(client.state == .offline(reason: NetworkGate.noLAN))
+
+        client.networkChanged(NetPath(satisfied: true, usesLAN: true))
+        try await eventually("wieder verbunden") { client.state == .ready }
+
+        // Im Hintergrund getrennt: Ein Netzwechsel verbindet nicht.
+        client.disconnect()
+        client.networkChanged(NetPath(satisfied: true, usesLAN: false))
+        client.networkChanged(NetPath(satisfied: true, usesLAN: true))
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(client.state == .idle)
+    }
+
     @Test func pendingPromptShowsItsImages() {
         var chat = Chat()
         chat.addPending(text: "Bild", images: [ChatImage(mimeType: "image/png", data: Data([1]))], requestID: "r1")

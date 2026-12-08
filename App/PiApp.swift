@@ -10,6 +10,8 @@ struct PiApp: App {
     @State private var background: BackgroundKeeper
     @State private var router: NotificationRouter
     @State private var drafts = DraftStore(defaults: .standard)
+    /// Meldet Netzwechsel: zurück im WLAN sofort verbinden, ohne ruhen.
+    @State private var network: NetworkMonitor
 
     init() {
         let client = PiClient(deviceLabel: UIDevice.current.name, historyCache: FileHistoryCache())
@@ -18,6 +20,9 @@ struct PiApp: App {
         // Vor dem Ende des Starts: Eine Mitteilung kann die App gerade erst
         // geweckt haben (Antworten).
         router.install()
+        let network = NetworkMonitor()
+        network.start { path in client.networkChanged(path) }
+        _network = State(initialValue: network)
         _client = State(initialValue: client)
         _background = State(initialValue: background)
         _router = State(initialValue: router)
