@@ -167,4 +167,16 @@ private func eventually(_ what: String, _ condition: () -> Bool) async throws {
         #expect(client.sessions.count == 1)
         client.disconnect()
     }
+
+    @Test func forgetsTheOldestLaunchesFirst() {
+        let client = PiClient(store: MemoryStore(), connector: FakeRelay(), deviceLabel: "test")
+        for i in 0...PiClient.launchMemory { client.noteLaunched("l\(i)", session: "s\(i)") }
+        #expect(!client.knowsLaunch("l0"))
+        #expect(client.knowsLaunch("l1"))
+        #expect(client.knowsLaunch("l\(PiClient.launchMemory)"))
+        // Dieselbe Session noch einmal gemeldet: kein neuer Platz verbraucht.
+        client.noteLaunched("l1", session: "s1")
+        #expect(client.knowsLaunch("l1"))
+        #expect(client.knowsLaunch("l2"))
+    }
 }

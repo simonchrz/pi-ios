@@ -154,12 +154,25 @@ public final class PiClient {
     private var pending: [String: Pending] = [:]
     /// Relay-Verwaltung: request_id → Warter auf HostDecided, KeyChanged
     /// oder TokenIssued.
-    private var relayPending: [String: CheckedContinuation<Result<Frame?, PiError>, Never>] = [:]
+    private var relayPending: [String: Waiting<Result<Frame?, PiError>>] = [:]
     /// Sessions, die ein Launch gestartet hat: launch_id → Session.
     private var launched: [String: String] = [:]
-    private var launchWaiters: [String: CheckedContinuation<String?, Never>] = [:]
+    /// launch_ids in der Reihenfolge, in der sie kamen: die ältesten fallen zuerst.
+    private var launchOrder: [String] = []
+    private var launchWaiters: [String: Waiting<String?>] = [:]
     /// So lange wartet der Start auf den neuen pi, nachdem der Launcher lief.
     @ObservationIgnored var launchTimeout: Duration = .seconds(30)
+
+    /// Ein Warter samt seinem Timeout; wer ihn weckt, bricht den Timeout ab.
+    private struct Waiting<Value: Sendable> {
+        let continuation: CheckedContinuation<Value, Never>
+        var timeout: Task<Void, Never>?
+
+        func resume(_ value: Value) {
+            timeout?.cancel()
+            continuation.resume(returning: value)
+        }
+    }
 
     private struct Pending {
         let to: SessionRef
@@ -280,7 +293,7 @@ public final class PiClient {
         listing = nil
         pendingHosts = []
         registeredKeys = []
-        for c in relayPending.values { c.resume(returning: .failure(.notConnected())) }
+        for c in relayPending.values { c.resume(.failure(.notConnected())) }
         relayPending = [:]
         failAllPending("Verbindung getrennt")
     }
@@ -302,7 +315,7 @@ public final class PiClient {
             break
         default:
             failAllPending("Verbindung zum Relay verloren")
-            for c in relayPending.values { c.resume(returning: .failure(.notConnected())) }
+            for c in relayPending.values { c.resume(.failure(.notConnected())) }
             relayPending = [:]
             for s in sessions.values { s.historyID = nil }
         }
@@ -350,7 +363,7 @@ public final class PiClient {
                 p.continuation.resume(returning: Self.errorReply(e.requestID, e.code, e.message))
             } else if !e.requestID.isEmpty,
                       let c = relayPending.removeValue(forKey: e.requestID) {
-                c.resume(returning: .failure(PiError(code: e.code, message: e.message)))
+                c.resume(.failure(PiError(code: e.code, message: e.message)))
             }
         case .pendingHosts(let p):
             pendingHosts = p.hosts.map {
@@ -374,15 +387,15 @@ public final class PiClient {
             }
         case .hostDecided(let d):
             if let c = relayPending.removeValue(forKey: d.requestID) {
-                c.resume(returning: .success(nil))
+                c.resume(.success(nil))
             }
         case .keyChanged(let d):
             if let c = relayPending.removeValue(forKey: d.requestID) {
-                c.resume(returning: .success(nil))
+                c.resume(.success(nil))
             }
         case .tokenIssued(let t):
             if let c = relayPending.removeValue(forKey: t.requestID) {
-                c.resume(returning: .success(f))
+                c.resume(.success(f))
             }
         default:
             break
@@ -1003,21 +1016,32 @@ extension PiClient {
             : host.unavailableReason)
     }
 
+    /// So viele gestartete Sessions merkt sich der Client für `waitForLaunch`.
+    static let launchMemory = 32
+
     func noteLaunched(_ launchID: String, session id: String) {
-        launched[launchID] = id
-        if launched.count > 32 { launched.removeValue(forKey: launched.keys.first!) }
-        launchWaiters.removeValue(forKey: launchID)?.resume(returning: id)
+        if launched.updateValue(id, forKey: launchID) == nil {
+            launchOrder.append(launchID)
+            if launchOrder.count > Self.launchMemory {
+                launched.removeValue(forKey: launchOrder.removeFirst())
+            }
+        }
+        launchWaiters.removeValue(forKey: launchID)?.resume(id)
     }
+
+    /// Ob ein launch_id noch bekannt ist (für Tests).
+    func knowsLaunch(_ launchID: String) -> Bool { launched[launchID] != nil }
 
     private func waitForLaunch(_ requestID: String) async -> String? {
         if let id = launched[requestID] { return id }
+        let limit = launchTimeout
         return await withCheckedContinuation { c in
-            launchWaiters[requestID] = c
-            Task { [weak self] in
-                guard let limit = self?.launchTimeout else { return }
+            let timeout = Task { [weak self] in
                 try? await Task.sleep(for: limit)
-                self?.launchWaiters.removeValue(forKey: requestID)?.resume(returning: nil)
+                guard !Task.isCancelled else { return }
+                self?.launchWaiters.removeValue(forKey: requestID)?.resume(nil)
             }
+            launchWaiters[requestID] = Waiting(continuation: c, timeout: timeout)
         }
     }
 
@@ -1040,12 +1064,12 @@ extension PiClient {
                 c.resume(returning: .failure(PiError.notConnected()))
                 return
             }
-            Task { [weak self] in
+            let timeout = Task { [weak self] in
                 try? await Task.sleep(for: limit)
                 guard !Task.isCancelled, let self, let w = self.relayPending.removeValue(forKey: requestID) else { return }
-                w.resume(returning: .failure(PiError(code: .timeout, message: "Keine Antwort vom Relay.")))
+                w.resume(.failure(PiError(code: .timeout, message: "Keine Antwort vom Relay.")))
             }
-            relayPending[requestID] = c
+            relayPending[requestID] = Waiting(continuation: c, timeout: timeout)
         }
         return try outcome.get()
     }
