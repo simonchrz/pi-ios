@@ -200,6 +200,27 @@ struct ChatView: View {
                          onCommand: { perform($0, info: info) })
             }
             .background(.bar)
+            // Schwebender Knopf nach unten: kommt, wenn Simon nicht am
+            // Ende steht, und springt dann ans Ende zurück.
+            .overlay(alignment: .topTrailing) {
+                Button {
+                    following = true
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) {
+                        position.scrollTo(edge: .bottom)
+                    }
+                } label: {
+                    Image(systemName: "arrow.down")
+                        .font(.system(size: 16, weight: .semibold))
+                        .frame(width: 40, height: 40)
+                        .background(.regularMaterial, in: .circle)
+                        .shadow(color: .black.opacity(0.15), radius: 3, y: 1)
+                }
+                .padding(.trailing, 16)
+                .offset(y: -52)
+                .opacity(atBottom ? 0 : 1)
+                .allowsHitTesting(!atBottom)
+                .animation(.easeOut(duration: 0.2), value: atBottom)
+            }
         }
         .navigationTitle(info.title)
         .navigationBarTitleDisplayMode(.inline)
