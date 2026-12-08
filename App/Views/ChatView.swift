@@ -403,17 +403,28 @@ struct ChatView: View {
                 out.append(.item(tools.removeLast()))
             }
             if !tools.isEmpty {
-                if calls >= 2 { out.append(.toolGroup(tools)) } else { out.append(.item(tools[0])) }
+                if calls >= 2 { out.append(.toolGroup(tools)) }
+                else { for item in tools { out.append(.item(item)) } }
             }
             group = []
         }
-        for item in items {
+        for (index, item) in items.enumerated() {
             switch item.content {
             case .tool:
                 group.append(item)
             case .assistant(let blocks, _, _, _, _, _) where isThinkingOnly(blocks):
                 // Zwischen zwei Tools stört der Gedanke nichts.
                 group.append(item)
+            case .assistant:
+                // Erzähltext („Ich schaue mir das an…“) gehört in die
+                // laufende Gruppe, sobald weiter Tool-Aufrufe folgen.
+                // Sonst steht er allein und beendet die Arbeit.
+                if !group.isEmpty, hasToolAhead(items, after: index) {
+                    group.append(item)
+                } else {
+                    flush()
+                    out.append(.item(item))
+                }
             case .user:
                 flush()
                 out.append(.item(item))
@@ -424,6 +435,21 @@ struct ChatView: View {
         }
         flush()
         return out
+    }
+
+    /// Ob hinter `index` noch ein Tool-Aufruf folgt (Gedanken zählen nicht).
+    private func hasToolAhead(_ items: [ChatItem], after index: Int) -> Bool {
+        for item in items.dropFirst(index + 1) {
+            switch item.content {
+            case .tool:
+                return true
+            case .assistant(let blocks, _, _, _, _, _) where isThinkingOnly(blocks):
+                continue
+            default:
+                return false
+            }
+        }
+        return false
     }
 
     /// Ob ein Assistenz-Eintrag nur Gedankensblöcke (kein Antworttext) trägt.
