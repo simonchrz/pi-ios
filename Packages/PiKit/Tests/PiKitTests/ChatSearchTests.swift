@@ -52,3 +52,14 @@ import Testing
         #expect(snippet.contains("zweite Zeile"))
     }
 }
+@Suite struct AnswerTextTests {
+    @Test func ohneGedankenUndLeereBlöcke() {
+        let blocks = [
+            ContentBlock(kind: .thinking, text: "hm"),
+            ContentBlock(kind: .text, text: "  Erster Teil.\n"),
+            ContentBlock(kind: .text, text: "   "),
+            ContentBlock(kind: .text, text: "```swift\nlet x = 1\n```"),
+        ]
+        #expect(blocks.answerText == "Erster Teil.\n\n```swift\nlet x = 1\n```")
+    }
+}

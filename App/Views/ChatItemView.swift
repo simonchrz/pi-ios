@@ -1,5 +1,6 @@
 import PiKit
 import SwiftUI
+import UIKit
 
 /// Ein Eintrag im Chat. Equatable, damit bei einem Delta nur der Eintrag
 /// neu dargestellt wird, der sich geändert hat.
@@ -136,8 +137,43 @@ struct AssistantView: View {
                 Label("Antwort wegen Längenlimit abgeschnitten", systemImage: "scissors")
                     .font(.footnote).foregroundStyle(.secondary)
             }
+            // Ganze Antwort kopieren, sobald sie fertig ist. Ein Knopf statt
+            // Kontextmenü: Langes Drücken gehört der Textauswahl.
+            let answer = blocks.answerText
+            if !streaming, !answer.isEmpty {
+                CopyButton(text: answer, label: "Antwort kopieren")
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Kopiert Text in die Zwischenablage und bestätigt kurz mit einem Haken.
+struct CopyButton: View {
+    let text: String
+    let label: String
+    @State private var copied = false
+
+    var body: some View {
+        Button {
+            UIPasteboard.general.string = text
+            copied = true
+        } label: {
+            Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .frame(width: 28, height: 28)
+                .contentShape(.rect)
+                .contentTransition(.symbolEffect(.replace))
+        }
+        .buttonStyle(.borderless)
+        .accessibilityLabel(copied ? "Kopiert" : label)
+        .sensoryFeedback(.success, trigger: copied) { _, now in now }
+        .task(id: copied) {
+            guard copied else { return }
+            try? await Task.sleep(for: .seconds(1.5))
+            copied = false
+        }
     }
 }
 

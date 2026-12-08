@@ -38,6 +38,17 @@ public struct ContentBlock: Equatable, Sendable {
     }
 }
 
+extension [ContentBlock] {
+    /// Der Antworttext ohne Gedanken, wie er beim Kopieren mitgeht:
+    /// Markdown-Quelltext, Blöcke durch eine Leerzeile getrennt.
+    public var answerText: String {
+        filter { $0.kind == .text }
+            .map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+            .joined(separator: "\n\n")
+    }
+}
+
 public struct ToolOutcome: Equatable, Sendable {
     public var text: String
     public var isError: Bool

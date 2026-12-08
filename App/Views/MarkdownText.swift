@@ -200,9 +200,7 @@ struct CodeBlock: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            if !language.isEmpty {
-                Text(language).font(.caption2).foregroundStyle(.secondary)
-            }
+            header
             ScrollView(.horizontal, showsIndicators: false) {
                 MarkdownBlockView.fading(cachedHighlight(code),
                                          before: fresh?.before.flatMap(\.codeText).map(cachedHighlight),
@@ -214,6 +212,16 @@ struct CodeBlock: View {
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 8))
+    }
+
+    /// Sprache links, Kopieren rechts.
+    private var header: some View {
+        HStack(spacing: 4) {
+            Text(language).font(.caption2).foregroundStyle(.secondary)
+            Spacer(minLength: 0)
+            CopyButton(text: code, label: "Code kopieren")
+                .padding(.vertical, -6)
+        }
     }
 
     /// Wie `inlineCache`: Färben kostet eine Regex über den ganzen Block.
