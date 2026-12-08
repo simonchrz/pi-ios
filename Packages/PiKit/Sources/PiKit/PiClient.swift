@@ -670,6 +670,15 @@ public final class PiClient {
         return max(0, (frame > 0 ? frame : Self.assumedFrameBytes) - Self.frameReserve)
     }
 
+    /// Wie viele Bytes Bilder neben `text` in einem Prompt noch Platz haben.
+    /// Wirft, wenn schon der Text allein nicht in einen Frame passt.
+    public func imageRoom(for text: String) throws -> Int {
+        let bytes = text.utf8.count
+        let limit = imageByteLimit
+        guard bytes <= limit else { throw PromptSizeError.textTooLarge(bytes: bytes, limit: limit) }
+        return limit - bytes
+    }
+
     static let assumedFrameBytes = 1 << 20
     static let frameReserve = 64 << 10
 
@@ -677,9 +686,10 @@ public final class PiClient {
     /// sobald pi ihn bestätigt. `files` gehen vorher als AttachmentChunks.
     public func prompt(_ text: String, images: [PreparedImage] = [], files: [PreparedFile] = [],
                        to id: String, delivery: Delivery = .followUp) async throws {
-        let size = images.reduce(text.utf8.count) { $0 + $1.data.count }
-        if !images.isEmpty, size > imageByteLimit {
-            throw ImagePreparationError.tooLarge(bytes: size, limit: imageByteLimit)
+        let room = try imageRoom(for: text)
+        let imageBytes = images.reduce(0) { $0 + $1.data.count }
+        if imageBytes > room {
+            throw ImagePreparationError.tooLarge(bytes: imageBytes, limit: room)
         }
         if !files.isEmpty {
             guard sessions[id]?.info.requests.contains("attachment_chunk") ?? false else {

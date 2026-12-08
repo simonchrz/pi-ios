@@ -14,8 +14,10 @@ struct Composer: View {
     let acceptsImages: Bool?
     /// Gehört dem Chat, damit ein Tipp in den Verlauf die Tastatur schließt.
     var focus: FocusState<ChatFocus?>.Binding
-    /// Gehört dem Chat, damit er Text wieder anbieten kann (Abzweigen).
     @Binding var text: String
+    /// Text, den der Chat ins Feld legen will (Abzweigen). Der Composer
+    /// übernimmt ihn ins Feld, nicht in den Chip, und setzt ihn auf nil.
+    @Binding var prefill: String?
     /// Die Slash-Befehle, die die Session gerade annimmt.
     let commands: [SlashCommand]
     /// Die Befehle der Session aus ListCommands; nil, solange unbekannt.
@@ -42,6 +44,8 @@ struct Composer: View {
     /// Ob das Anhängen-Auswahlmenü offen ist; die Zwischenablage wird
     /// erst dann gelesen, nicht schon beim Zeichnen des Chats.
     @State private var showAttach = false
+    /// Was die App gerade selbst ins Feld schreibt: kein Einfügen.
+    @State private var programmatic: String?
 
     /// Ein angehängtes Bild: das Original, verkleinert wird beim Senden.
     struct Attachment: Identifiable {
@@ -92,7 +96,7 @@ struct Composer: View {
             let shown = suggestions
             if !shown.isEmpty {
                 CommandSuggestions(commands: shown) { command in
-                    text = "/\(command.name) "
+                    setText("/\(command.name) ")
                 }
             }
             if !attachments.isEmpty { thumbnails }
@@ -105,7 +109,10 @@ struct Composer: View {
         .animation(.snappy(duration: 0.2), value: suggestions.map(\.id))
         .alert("Befehl nicht gesendet", isPresented: Binding(get: { refusal != nil }, set: { if !$0 { refusal = nil } }),
                presenting: refusal) { r in
-            Button("Als Text senden") { sendText(r.text, images: [], files: [], delivery: r.delivery) }
+            // Mit allem, was noch angehängt ist: nichts geht verloren.
+            Button("Als Text senden") {
+                sendText(r.text, chip: pasted?.text, images: attachments, files: files, delivery: r.delivery)
+            }
             Button("OK", role: .cancel) {}
         } message: { r in
             Text(r.message)
@@ -274,7 +281,14 @@ struct Composer: View {
                 // Großer Text, der in einem Rutsch reingeklebt wird
                 // (System-Einfügen), wandert in den zugeklappten Chip.
                 .onChange(of: text) { old, new in
-                    if ComposerLogic.pastedInField(old: old, new: new) { collapsePasted(new) }
+                    let collapse = ComposerLogic.collapsesIntoChip(old: old, new: new, programmatic: programmatic)
+                    programmatic = nil
+                    if collapse { collapsePasted(new) }
+                }
+                .onChange(of: prefill, initial: true) { _, value in
+                    guard let value else { return }
+                    setText(value)
+                    prefill = nil
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
@@ -324,10 +338,10 @@ struct Composer: View {
         if let string = board.string {
             switch ComposerLogic.classify(clipboard: string) {
             case .chip(let chipText):
-                pasted = PastedText(text: chipText)
+                pasted = PastedText(text: ComposerLogic.mergeChips(pasted?.text, chipText))
                 pastedExpanded = false
             case .append(let shortText):
-                text = ComposerLogic.appended(into: text, from: shortText)
+                setText(ComposerLogic.appended(into: text, from: shortText))
             case .nothing:
                 onError("Die Zwischenablage enthält nichts, das man einfügen könnte.")
             }
@@ -381,19 +395,40 @@ struct Composer: View {
     }
 
     private func loadFile(_ url: URL) {
-        // Der Dateizugriff braucht die Sicherheitsfreigabe des Pickers.
-        guard url.startAccessingSecurityScopedResource() else {
-            onError("Die Datei ließ sich nicht lesen.")
+        // Dateien aus dem Picker brauchen dessen Sicherheitsfreigabe; eine
+        // URL aus der Zwischenablage hat keine, dann liefert der Aufruf false.
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let existing = files.map(\.data.count)
+        // Erst die Größe, dann lesen: eine riesige Datei gar nicht erst laden.
+        if let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+           !ComposerLogic.fileFits(size: size, existing: existing) {
+            onError(Self.tooLargeMessage(url.lastPathComponent))
             return
         }
-        defer { url.stopAccessingSecurityScopedResource() }
         do {
             let data = try Data(contentsOf: url)
+            guard ComposerLogic.fileFits(size: data.count, existing: existing) else {
+                onError(Self.tooLargeMessage(url.lastPathComponent))
+                return
+            }
             let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
             files.append(FileAttachment(name: url.lastPathComponent, mimeType: mime, data: data))
         } catch {
             onError("Die Datei ließ sich nicht lesen.")
         }
+    }
+
+    private static func tooLargeMessage(_ name: String) -> String {
+        let limit = ByteCountFormatter.string(fromByteCount: Int64(ComposerLogic.maxFileBytes), countStyle: .file)
+        return "„\(name)“ ist zu groß: Dateien dürfen zusammen höchstens \(limit) haben."
+    }
+
+    /// Schreibt Text ins Feld, ohne dass er als Einfügen in den Chip wandert.
+    private func setText(_ value: String) {
+        guard value != text else { return }
+        programmatic = value
+        text = value
     }
 
     private static func thumbnail(_ data: Data) async -> UIImage? {
@@ -407,12 +442,10 @@ struct Composer: View {
         guard !prompt.isEmpty || !sent.isEmpty || !sentFiles.isEmpty || !(pasted?.text.isEmpty ?? true) else { return }
         switch SlashCommands.parse(prompt, remote: sessionCommands, takes: takes) {
         case .text:
-            sendText(ComposerLogic.outgoing(prompt: prompt, chip: pasted?.text),
-                     images: sent, files: sentFiles, delivery: delivery)
+            sendText(prompt, chip: pasted?.text, images: sent, files: sentFiles, delivery: delivery)
         case .action(.prompt(let command)):
             // Befehl einer Extension, ein Prompt-Template oder ein Skill.
-            sendText(ComposerLogic.outgoing(prompt: command, chip: pasted?.text),
-                     images: sent, files: sentFiles, delivery: delivery)
+            sendText(command, chip: pasted?.text, images: sent, files: sentFiles, delivery: delivery)
         case .action(let action):
             guard sent.isEmpty, sentFiles.isEmpty else {
                 refusal = Refusal(message: "Bilder und Dateien lassen sich nicht mit einem Befehl senden.", text: prompt, delivery: delivery)
@@ -423,15 +456,19 @@ struct Composer: View {
             onCommand(action)
         case .refused(let why):
             guard sent.isEmpty, sentFiles.isEmpty else {
-                sendText(prompt, images: sent, files: sentFiles, delivery: delivery)
+                sendText(prompt, chip: pasted?.text, images: sent, files: sentFiles, delivery: delivery)
                 return
             }
             refusal = Refusal(message: why, text: prompt, delivery: delivery)
         }
     }
 
-    private func sendText(_ prompt: String, images sent: [Attachment], files sentFiles: [FileAttachment], delivery: PiClient.Delivery) {
-        text = ""
+    /// Sendet `typed` mit dem Chip davor. Schlägt das fehl, kommen Text,
+    /// Chip, Bilder und Dateien zurück, ohne Neues zu überschreiben.
+    private func sendText(_ typed: String, chip: String?, images sent: [Attachment],
+                          files sentFiles: [FileAttachment], delivery: PiClient.Delivery) {
+        let outgoing = ComposerLogic.outgoing(prompt: typed, chip: chip)
+        setText("")
         attachments = []
         files = []
         pasted = nil
@@ -440,20 +477,20 @@ struct Composer: View {
         Task {
             defer { sending = false }
             do {
-                let limit = client.imageByteLimit - prompt.utf8.count
+                let limit = try client.imageRoom(for: outgoing)
                 let originals = sent.map(\.data)
                 // Verkleinern kostet Zeit: nicht auf dem Main Thread.
                 let images = try await Task.detached(priority: .userInitiated) {
                     try ImagePreparer.prepare(originals, limit: limit)
                 }.value
                 let prepared = sentFiles.map { PreparedFile(name: $0.name, mimeType: $0.mimeType, data: $0.data) }
-                try await client.prompt(prompt, images: images, files: prepared, to: sessionID, delivery: delivery)
+                try await client.prompt(outgoing, images: images, files: prepared, to: sessionID, delivery: delivery)
             } catch {
-                // Text, Bilder, Dateien und eingefügter Text zurückgeben,
-                // damit nichts verloren geht.
-                if text.isEmpty { text = prompt }
-                if attachments.isEmpty { attachments = sent }
-                if files.isEmpty { files = sentFiles }
+                let back = ComposerLogic.restore(typed: typed, chip: chip, field: text, currentChip: pasted?.text)
+                if let restored = back.text { setText(restored) }
+                if let restoredChip = back.chip, restoredChip != pasted?.text { pasted = PastedText(text: restoredChip) }
+                attachments = sent + attachments
+                files = sentFiles + files
                 onError(error.localizedDescription)
             }
         }

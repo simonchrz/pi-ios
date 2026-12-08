@@ -52,6 +52,7 @@ public enum ImagePreparer {
 
     /// Bereitet alle Bilder so vor, dass sie zusammen höchstens `limit` Bytes groß sind.
     public static func prepare(_ originals: [Data], limit: Int) throws -> [PreparedImage] {
+        guard !originals.isEmpty else { return [] }
         var smallest = 0
         for step in steps {
             let images = try originals.map { try prepare($0, step: step) }

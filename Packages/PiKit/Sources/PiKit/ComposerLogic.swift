@@ -12,6 +12,34 @@ public enum ComposerLogic {
         new.count - old.count >= pasteCollapseLength
     }
 
+    /// Ob eine Feldänderung in den Chip wandert. Text, den die App selbst
+    /// ins Feld schreibt (`programmatic`, etwa beim Abzweigen oder nach
+    /// einem Sendefehler), bleibt im Feld, auch wenn er lang ist.
+    public static func collapsesIntoChip(old: String, new: String, programmatic: String?) -> Bool {
+        if let programmatic, new == programmatic { return false }
+        return pastedInField(old: old, new: new)
+    }
+
+    /// Was nach einem fehlgeschlagenen Senden zurück in Feld und Chip kommt.
+    /// Inzwischen Getipptes bleibt stehen (`text` nil: Feld nicht anfassen);
+    /// ein inzwischen eingefügter Chip wird hinter den alten gehängt.
+    public static func restore(typed: String, chip: String?, field: String,
+                               currentChip: String?) -> (text: String?, chip: String?) {
+        let text: String? = field.isEmpty && !typed.isEmpty ? typed : nil
+        guard let chip, !chip.isEmpty else { return (text, currentChip) }
+        guard let currentChip, !currentChip.isEmpty else { return (text, chip) }
+        return (text, mergeChips(chip, currentChip))
+    }
+
+    /// Größe aller Dateien eines Prompts zusammen. Die Bytes liegen beim
+    /// Senden im Speicher und gehen auf einmal in die Outbox.
+    public static let maxFileBytes = 25 << 20
+
+    /// Ob eine Datei mit `size` Bytes noch zu den schon angehängten passt.
+    public static func fileFits(size: Int, existing: [Int]) -> Bool {
+        size >= 0 && existing.reduce(size, +) <= maxFileBytes
+    }
+
     /// Was aus einem Text aus der Zwischenablage wird.
     public enum Pasted: Equatable {
         /// Lang: als Chip zeigen.

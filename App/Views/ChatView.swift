@@ -18,6 +18,8 @@ struct ChatView: View {
     @State private var confirmQuit = false
     @State private var toast: Toast?
     @State private var draft = ""
+    /// Text, den der Chat wieder anbietet (Abzweigen); der Composer übernimmt ihn.
+    @State private var prefill: String?
     @State private var renaming = false
     @State private var newName = ""
     @State private var position = ScrollPosition(edge: .bottom)
@@ -25,6 +27,9 @@ struct ChatView: View {
     @State private var following = true
     @State private var atBottom = true
     @State private var scrolling = false
+    /// Bis der Verlauf beim Öffnen einmal ganz da ist, geht es immer ans Ende;
+    /// danach entscheidet `following`.
+    @State private var initialLoad = true
     @FocusState private var focus: ChatFocus?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -99,16 +104,24 @@ struct ChatView: View {
             // Beim Wiederbetreten einer Session kommt der Verlauf
             // nacheilend herein; ohne diesen Nachzug bleibt das ScrollView
             // leer, bis man erst einmal scrollt.
-            guard new > 0 else { return }
-            following = true
+            // Danach gilt das nur, solange Simon nicht nach oben gescrollt hat:
+            // Neue Einträge (etwa Tool-Aufrufe beim Streaming) reißen ihn
+            // sonst aus dem, was er gerade liest.
+            guard new > 0, initialLoad || following else { return }
+            if initialLoad { following = true }
             position.scrollTo(edge: .bottom)
         }
-        .onChange(of: session.chat.loading) { _, loading in
+        .onChange(of: session.chat.loading, initial: true) { _, loading in
             // Erst wenn der komplette Verlauf da ist, unten einpendeln —
             // die LazyVStack braucht noch einen Run, bis alles gemessen ist.
             guard !loading else { return }
+            let first = initialLoad
+            initialLoad = false
+            guard first || following else { return }
             position.scrollTo(edge: .bottom)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            Task {
+                try? await Task.sleep(for: .milliseconds(150))
+                guard following else { return }
                 position.scrollTo(edge: .bottom)
             }
         }
@@ -155,7 +168,7 @@ struct ChatView: View {
                     QuestionCard(question: q, sessionID: sessionID, onError: { error = $0 }, focus: $focus)
                 }
                 Composer(sessionID: sessionID, working: info.working, onError: { error = $0 },
-                         acceptsImages: session.acceptsImages, focus: $focus, text: $draft,
+                         acceptsImages: session.acceptsImages, focus: $focus, text: $draft, prefill: $prefill,
                          commands: SlashCommands.available(remote: session.commands, takes: info.takes),
                          sessionCommands: session.commands, takes: info.takes,
                          acceptsFiles: info.requests.contains("attachment_chunk"),
@@ -424,7 +437,7 @@ struct ChatView: View {
             Button("Ab hier abzweigen", systemImage: "arrow.triangle.branch") {
                 run("Abgezweigt: die Nachricht steht wieder im Eingabefeld") {
                     try await client.fork(at: entry, in: sessionID)
-                    draft = text
+                    prefill = text
                     focus = .composer
                 }
             }

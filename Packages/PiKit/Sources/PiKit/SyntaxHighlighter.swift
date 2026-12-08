@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// Färbbare Token im Code eines Markdown-Codeblocks, für die Anzeige.
 /// Die Zuordnung der Token zu Farben bleibt bei der App; hier geht es nur
@@ -53,22 +54,52 @@ public enum SyntaxHighlighter {
                  "move", "where", "as", "in", "ref"],
     ]
 
+    /// Wie Kommentare in einer Sprachfamilie aussehen.
+    struct CommentStyle: OptionSet, Sendable {
+        let rawValue: Int
+        /// `// …` und `/* … */`
+        static let slashes = CommentStyle(rawValue: 1)
+        /// `# …`
+        static let hash = CommentStyle(rawValue: 2)
+        /// `-- …`
+        static let dashes = CommentStyle(rawValue: 4)
+        /// Unbekannte Sprache: alles, was häufig vorkommt.
+        static let any: CommentStyle = [.slashes, .hash, .dashes]
+    }
+
+    static let comments: [String: CommentStyle] = [
+        "swift": .slashes, "javascript": .slashes, "typescript": .slashes,
+        "go": .slashes, "rust": .slashes, "json": [],
+        "c": .slashes, "cpp": .slashes, "java": .slashes, "kotlin": .slashes,
+        "csharp": .slashes, "objc": .slashes, "scala": .slashes, "dart": .slashes,
+        "css": .slashes, "php": [.slashes, .hash],
+        "python": .hash, "bash": .hash, "ruby": .hash, "yaml": .hash, "toml": .hash,
+        "perl": .hash, "r": .hash, "dockerfile": .hash, "makefile": .hash,
+        "sql": .dashes, "lua": .dashes, "haskell": .dashes,
+    ]
+
+    /// Kurz- und Zweitnamen hinter ``` auf die Sprachfamilie.
+    static let aliases: [String: String] = [
+        "js": "javascript", "jsx": "javascript", "mjs": "javascript", "node": "javascript",
+        "ts": "typescript", "tsx": "typescript",
+        "py": "python", "python3": "python",
+        "sh": "bash", "zsh": "bash", "shell": "bash", "console": "bash",
+        "golang": "go", "rs": "rust",
+        "h": "c", "c++": "cpp", "cc": "cpp", "hpp": "cpp", "cxx": "cpp",
+        "kt": "kotlin", "cs": "csharp", "c#": "csharp", "m": "objc", "objective-c": "objc",
+        "rb": "ruby", "yml": "yaml", "make": "makefile", "docker": "dockerfile",
+    ]
+
+    /// Die Sprachfamilie zu einem Namen hinter ```.
+    static func family(_ language: String) -> String {
+        let lang = language.lowercased()
+        return aliases[lang] ?? lang
+    }
+
     /// Die Token des Codes in der Reihenfolge ihres Auftretens. Überlappungen
     /// gibt es nicht: Kommentare und Strings verschlucken den Rest.
     public static func tokens(in code: String, language: String) -> [Token] {
-        let lang = language.lowercased()
-        let words = keywords[lang] ?? []
-        var parts = [
-            "(?<comment>//[^\\n]*|#[^\\n]*|--[^\\n]*|/\\*[\\s\\S]*?\\*/)",
-            "(?<string>\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|`(?:[^`])*`)",
-            "(?<number>\\b[0-9][0-9_]*(?:\\.[0-9_]+)?\\b)",
-        ]
-        if !words.isEmpty {
-            let joined = words.map(escape).sorted().joined(separator: "|")
-            parts.append("(?<keyword>\\b(?:\(joined))\\b)")
-        }
-        let pattern = parts.joined(separator: "|")
-        guard let re = try? NSRegularExpression(pattern: pattern) else { return [] }
+        guard let re = expression(for: family(language)) else { return [] }
         let ns = code as NSString
         let matches = re.matches(in: code, range: NSRange(location: 0, length: ns.length))
         var tokens: [Token] = []
@@ -82,6 +113,44 @@ public enum SyntaxHighlighter {
             tokens.append(Token(range: r, kind: kind))
         }
         return tokens
+    }
+
+    /// Beim Streaming wird derselbe Codeblock pro Frame neu gefärbt: der
+    /// Ausdruck je Sprachfamilie wird deshalb nur einmal gebaut.
+    private static let cache = Mutex<[String: Compiled]>([:])
+
+    /// NSRegularExpression ist unveränderlich und threadsicher, aber nicht
+    /// als Sendable markiert.
+    private struct Compiled: @unchecked Sendable {
+        let expression: NSRegularExpression?
+    }
+
+    static func expression(for family: String) -> NSRegularExpression? {
+        if let hit = cache.withLock({ $0[family] }) { return hit.expression }
+        let built = Compiled(expression: try? NSRegularExpression(pattern: pattern(for: family)))
+        cache.withLock { $0[family] = built }
+        return built.expression
+    }
+
+    static func pattern(for family: String) -> String {
+        let style = comments[family] ?? .any
+        var comment: [String] = []
+        if style.contains(.slashes) { comment += ["//[^\\n]*", "/\\*[\\s\\S]*?\\*/"] }
+        if style.contains(.hash) { comment.append("#[^\\n]*") }
+        if style.contains(.dashes) { comment.append("--[^\\n]*") }
+        var parts: [String] = []
+        if !comment.isEmpty { parts.append("(?<comment>\(comment.joined(separator: "|")))") }
+        // Strings enden spätestens am Zeilenende: Ein Apostroph im Text
+        // (oder eine Rust-Lifetime) färbt sonst den Rest des Blocks ein.
+        parts += [
+            "(?<string>\"(?:\\\\.|[^\"\\\\\\n])*\"|'(?:\\\\.|[^'\\\\\\n])*'|`(?:[^`])*`)",
+            "(?<number>\\b[0-9][0-9_]*(?:\\.[0-9_]+)?\\b)",
+        ]
+        if let words = keywords[family], !words.isEmpty {
+            let joined = words.map(escape).sorted().joined(separator: "|")
+            parts.append("(?<keyword>\\b(?:\(joined))\\b)")
+        }
+        return parts.joined(separator: "|")
     }
 
     private static func escape(_ word: String) -> String {
