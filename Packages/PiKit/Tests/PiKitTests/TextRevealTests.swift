@@ -149,4 +149,51 @@ import Testing
     @Test func hashWithoutSpaceIsNoHeading() {
         #expect(MarkdownBlock.parse("#hashtag") == [.paragraph("#hashtag")])
     }
+
+    static let samples = [
+        "## A\n\nEins zwei.\n\nDrei vier fünf sechs.",
+        "# Titel\n\nErster **Absatz**\nzweite Zeile\n\n```swift\nlet x = 1\n\nlet y = 2\n```\nDanach\n\n### Ende",
+        "Text\n```py\nprint(1)\n# kein Titel\n```\n\n- a\n- b\n\n```\noffen",
+        "Ümläute 🚀\n\n\n\n#Kein Titel\n# Titel\nAbsatz\r\nmit CRLF\n\nEnde",
+    ]
+
+    @Test func incrementalParserMatchesFullParseWhileGrowing() {
+        for full in Self.samples {
+            let parser = MarkdownParser()
+            var end = full.startIndex
+            while end < full.endIndex {
+                end = full.index(after: end)
+                let text = String(full[..<end])
+                #expect(parser.blocks(for: text) == MarkdownBlock.parse(text), "bei \(text.debugDescription)")
+            }
+        }
+    }
+
+    @Test func incrementalParserStartsOverWhenTheBeginningChanges() {
+        let parser = MarkdownParser()
+        _ = parser.blocks(for: "# Alt\n\nEins\n\nZwei")
+        let replaced = "# Neu\n\nEins\n\nZwei"
+        #expect(parser.blocks(for: replaced) == MarkdownBlock.parse(replaced))
+        let shorter = "# Neu"
+        #expect(parser.blocks(for: shorter) == MarkdownBlock.parse(shorter))
+        #expect(parser.blocks(for: shorter) == MarkdownBlock.parse(shorter))
+    }
+}
+
+@Suite struct SmallCacheTests {
+    @Test func keepsTheLastValuesAndDropsTheOldest() {
+        let cache = SmallCache<String, Int>(capacity: 2)
+        var calls = 0
+        func get(_ k: String) -> Int { cache.value(for: k) { calls += 1; return $0.count } }
+        #expect(get("a") == 1)
+        #expect(get("bb") == 2)
+        #expect(get("a") == 1)
+        #expect(calls == 2)
+        // "bb" ist jetzt der älteste und fällt für "ccc" raus.
+        #expect(get("ccc") == 3)
+        #expect(get("a") == 1)
+        #expect(calls == 3)
+        #expect(get("bb") == 2)
+        #expect(calls == 4)
+    }
 }

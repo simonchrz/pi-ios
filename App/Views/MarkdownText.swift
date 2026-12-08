@@ -5,6 +5,10 @@ import SwiftUI
 /// Überschriften, Listen und Codeblöcke (Aufteilung: `MarkdownBlock`).
 struct MarkdownText: View {
     let revealed: RevealedText
+    /// Beim Streaming zeichnet die Timeline pro Frame neu: der fertige Anfang
+    /// wird nicht jedes Mal neu zerlegt (Text und sein stehender Teil).
+    @State private var parser = MarkdownParser()
+    @State private var settledParser = MarkdownParser()
 
     init(text: String) {
         revealed = RevealedText(text: text, freshUTF8: text.utf8.count, opacity: 1)
@@ -15,9 +19,9 @@ struct MarkdownText: View {
     }
 
     var body: some View {
-        let blocks = MarkdownBlock.parse(revealed.text)
+        let blocks = parser.blocks(for: revealed.text)
         // Die Blöcke vor dem neuesten Stück: Was davon gleich blieb, steht.
-        let settled = revealed.settledPrefix.map { MarkdownBlock.parse(String($0)) }
+        let settled = revealed.settledPrefix.map { settledParser.blocks(for: String($0)) }
         VStack(alignment: .leading, spacing: 8) {
             // Beim Streaming ändert sich nur der letzte Block. Die anderen sind
             // gleich geblieben; .equatable() spart ihnen Parsen und Layout.
@@ -52,10 +56,10 @@ struct MarkdownBlockView: View, Equatable {
         case .code(let language, let code):
             CodeBlock(language: language, code: code, fresh: fresh)
         case .heading(let level, let line):
-            text(Self.inline(line), before: fresh?.before.flatMap(\.headingText).map(Self.inline))
+            text(Self.cachedInline(line), before: fresh?.before.flatMap(\.headingText).map(Self.cachedInline))
                 .font(level <= 1 ? .title3.bold() : level == 2 ? .headline : .subheadline.bold())
         case .paragraph(let para):
-            text(Self.inline(para), before: fresh?.before.flatMap(\.paragraphText).map(Self.inline))
+            text(Self.cachedInline(para), before: fresh?.before.flatMap(\.paragraphText).map(Self.cachedInline))
         }
     }
 
@@ -74,6 +78,14 @@ struct MarkdownBlockView: View, Equatable {
         let split = full.characters.index(full.startIndex, offsetBy: old.count)
         return Text(settled: AttributedString(full[..<split]), fresh: AttributedString(full[split...]))
             .fadingIn(fresh.opacity)
+    }
+
+    /// Der Block, der gerade eingeblendet wird, zeichnet pro Frame neu, sein
+    /// Text ändert sich aber nur mit jedem neuen Stück: Ergebnisse merken.
+    private static let inlineCache = SmallCache<String, AttributedString>(capacity: 8)
+
+    static func cachedInline(_ text: String) -> AttributedString {
+        inlineCache.value(for: text, inline)
     }
 
     static func inline(_ text: String) -> AttributedString {
@@ -99,8 +111,8 @@ struct CodeBlock: View {
                 Text(language).font(.caption2).foregroundStyle(.secondary)
             }
             ScrollView(.horizontal, showsIndicators: false) {
-                MarkdownBlockView.fading(highlighted(code),
-                                         before: fresh?.before.flatMap(\.codeText).map(highlighted),
+                MarkdownBlockView.fading(cachedHighlight(code),
+                                         before: fresh?.before.flatMap(\.codeText).map(cachedHighlight),
                                          fresh: fresh)
                     .font(.footnote.monospaced())
                     .fixedSize(horizontal: true, vertical: false)
@@ -109,6 +121,13 @@ struct CodeBlock: View {
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 8))
+    }
+
+    /// Wie `inlineCache`: Färben kostet eine Regex über den ganzen Block.
+    private static let highlightCache = SmallCache<String, AttributedString>(capacity: 8)
+
+    private func cachedHighlight(_ text: String) -> AttributedString {
+        Self.highlightCache.value(for: language + "\u{0}" + text) { _ in highlighted(text) }
     }
 
     /// Der Code mit Farben: Schlüsselwörter, Strings, Kommentare, Zahlen.

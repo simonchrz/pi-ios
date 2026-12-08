@@ -12,10 +12,19 @@ public enum MarkdownBlock: Equatable, Sendable {
     case code(language: String, code: String)
 
     public static func parse(_ text: String) -> [MarkdownBlock] {
+        scan(text[...]).blocks
+    }
+
+    /// Wie `parse`, dazu die letzte Stelle, an der das Lesen ohne Zustand neu
+    /// beginnen kann (Zeilenanfang außerhalb von Codeblock und Absatz), als
+    /// UTF-8-Länge des Textes davor, und wie viele Blöcke davor fertig sind.
+    static func scan(_ text: Substring) -> (blocks: [MarkdownBlock], safeUTF8: Int, safeCount: Int) {
         var out: [MarkdownBlock] = []
         var para: [Substring] = []
         var code: [Substring]?
         var language = ""
+        var offset = 0
+        var safe = (utf8: 0, count: 0)
 
         func flush() {
             let joined = para.joined(separator: "\n").trimmingCharacters(in: .newlines)
@@ -24,6 +33,8 @@ public enum MarkdownBlock: Equatable, Sendable {
         }
 
         for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
+            if code == nil, para.isEmpty { safe = (offset, out.count) }
+            offset += line.utf8.count + 1
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             if code != nil {
                 if trimmed.hasPrefix("```") {
@@ -49,12 +60,43 @@ public enum MarkdownBlock: Equatable, Sendable {
         }
         flush()
         if let code { out.append(.code(language: language, code: code.joined(separator: "\n"))) }
-        return out
+        return (out, safe.utf8, safe.count)
     }
 
     private static func headingLevel(_ line: String) -> Int? {
         let hashes = line.prefix { $0 == "#" }.count
         guard (1...6).contains(hashes), line.dropFirst(hashes).first == " " else { return nil }
         return hashes
+    }
+}
+
+/// Zerlegt Text, der beim Streaming hinten wächst, ohne den fertigen Anfang
+/// bei jedem Frame neu zu lesen: Blöcke vor der letzten sicheren Stelle
+/// werden übernommen, nur der Rest wird gelesen. Ändert sich der Anfang,
+/// wird alles neu gelesen. Das Ergebnis ist immer dasselbe wie `parse`.
+public final class MarkdownParser {
+    private var text = ""
+    /// Fertige Blöcke vor `stableUTF8`.
+    private var stable: [MarkdownBlock] = []
+    private var stableUTF8 = 0
+    private var last: [MarkdownBlock] = []
+
+    public init() {}
+
+    public func blocks(for new: String) -> [MarkdownBlock] {
+        if new.utf8.count == text.utf8.count, new == text { return last }
+        let keeps = stableUTF8 > 0 && new.utf8.count >= stableUTF8
+            && new.utf8.prefix(stableUTF8).elementsEqual(text.utf8.prefix(stableUTF8))
+        if !keeps {
+            stable = []
+            stableUTF8 = 0
+        }
+        let start = new.utf8.index(new.utf8.startIndex, offsetBy: stableUTF8)
+        let tail = MarkdownBlock.scan(new[start...])
+        last = stable + tail.blocks
+        stable += tail.blocks.prefix(tail.safeCount)
+        stableUTF8 += tail.safeUTF8
+        text = new
+        return last
     }
 }
