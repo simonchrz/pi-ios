@@ -12,24 +12,19 @@ enum ChatFocus: Hashable {
 struct ChatView: View {
     let sessionID: String
     @Environment(PiClient.self) private var client
+    @Environment(DraftStore.self) private var drafts
     @State private var error: String?
     @State private var showModels = false
     @State private var sheet: ChatSheet?
     @State private var confirmQuit = false
     @State private var toast: Toast?
-    @State private var draft = ""
     /// Text, den der Chat wieder anbietet (Abzweigen); der Composer übernimmt ihn.
     @State private var prefill: String?
     @State private var renaming = false
     @State private var newName = ""
     @State private var position = ScrollPosition(edge: .bottom)
-    /// Der Chat folgt dem Ende, solange Simon nicht nach oben gescrollt hat.
-    @State private var following = true
-    @State private var atBottom = true
-    @State private var scrolling = false
-    /// Bis der Verlauf beim Öffnen einmal ganz da ist, geht es immer ans Ende;
-    /// danach entscheidet `following`.
-    @State private var initialLoad = true
+    /// Wann der Chat ans Ende scrollt (Regeln in PiKit, mit Tests).
+    @State private var follow = ChatFollow()
     /// Höhe des Fragebereichs; gedeckelt, damit Composer und Verlauf
     /// auch bei langen Fragebögen nicht vom Bildschirm rutschen.
     @State private var questionsHeight: CGFloat = 0
@@ -42,6 +37,14 @@ struct ChatView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var session: SessionState? { client.sessions[sessionID] }
+
+    /// Der Entwurf gehört dem DraftStore, nicht dem Chat: So bleibt er beim
+    /// Verlassen der Session erhalten.
+    private var draftBinding: Binding<ComposerDraft> {
+        let drafts = drafts
+        let id = sessionID
+        return Binding(get: { drafts[id] }, set: { drafts[id] = $0 })
+    }
 
     var body: some View {
         if let session {
@@ -103,66 +106,29 @@ struct ChatView: View {
         .scrollPosition($position)
         .defaultScrollAnchor(.bottom, for: .initialOffset)
         .onScrollGeometryChange(for: Bool.self) { geo in
-            // Der contentInsets-Term muss fort: Sobald die Tastatur offen
-            // ist, schiebt SwiftUI einen unteren Insets nach, und die
-            // Bedingung wäre nicht erreichbar — der Knopf stünde dann
-            // fälschlich über dem Ende, obwohl man ganz unten ist.
-            geo.visibleRect.maxY >= geo.contentSize.height - 48
+            ChatFollow.isAtBottom(visibleMaxY: geo.visibleRect.maxY, contentHeight: geo.contentSize.height)
         } action: { _, bottom in
-            atBottom = bottom
-            // Nur was Simon selbst scrollt, entscheidet übers Folgen;
-            // wachsender Inhalt allein schiebt das Ende kurz aus dem Bild.
-            if scrolling { following = bottom }
+            follow.bottomChanged(bottom)
         }
-        .onScrollPhaseChange { old, phase in
-            scrolling = phase != .idle && phase != .animating
-            // Nur ein Scrollen, das Simon selbst beendet, entscheidet übers
-            // Folgen. Endet ein programmatisches scrollTo (.animating) kurz
-            // vor dem Ende, weil die LazyVStack ihre Zeilen erst danach misst,
-            // darf das das Folgen nicht abschalten: sonst zieht nichts mehr
-            // nach, und die letzte Nachricht bleibt unter dem Eingabefeld.
-            if phase == .idle, old != .animating { following = atBottom }
+        .onScrollPhaseChange { _, phase in
+            follow.phaseChanged(to: phase == .idle ? .idle : phase == .animating ? .animating : .user)
         }
         .onScrollGeometryChange(for: CGSize.self) { geo in
             CGSize(width: geo.containerSize.height, height: geo.contentSize.height)
         } action: { old, new in
-            // Inhalt wächst (Streaming, Nachlauf des Verlaufs) oder die
-            // Tastatur kommt: unten bleiben. Die gemessene Höhe ist das
-            // echte „fertig gerendert“-Zeichen — deshalb zieht hier nach,
-            // sobald die LazyVStack ihre Zeilen gemessen hat, statt auf
-            // Timer zu warten.
-            if following, !scrolling, new != old {
-                // Text kommt in Stücken: sanft nachziehen statt springen.
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { position.scrollTo(edge: .bottom) }
-            }
+            // Die gemessene Höhe ist das echte „fertig gerendert“-Zeichen:
+            // Hier zieht es nach, sobald die LazyVStack ihre Zeilen gemessen
+            // hat, statt auf Timer zu warten.
+            if new != old { scroll(follow.contentResized()) }
         }
         .onChange(of: session.chat.items.count) { _, new in
-            // Beim Wiederbetreten einer Session kommt der Verlauf
-            // nacheilend herein; ohne diesen Nachzug bleibt das ScrollView
-            // leer, bis man erst einmal scrollt.
-            // Danach gilt das nur, solange Simon nicht nach oben gescrollt hat:
-            // Neue Einträge (etwa Tool-Aufrufe beim Streaming) reißen ihn
-            // sonst aus dem, was er gerade liest.
-            guard new > 0, initialLoad || following else { return }
-            if initialLoad { following = true }
-            position.scrollTo(edge: .bottom)
+            scroll(follow.itemCountChanged(to: new))
         }
         .onChange(of: session.chat.loading, initial: true) { _, loading in
-            // Erst wenn der komplette Verlauf da ist, unten einpendeln —
-            // der Nachlauf, falls die LazyVStack ihre Zeilen später misst,
-            // kommt aus dem Inhalts-Beobachter oben, nicht aus Timern.
-            guard !loading else { return }
-            let first = initialLoad
-            initialLoad = false
-            guard first || following else { return }
-            position.scrollTo(edge: .bottom)
+            scroll(follow.loadingChanged(loading: loading))
         }
         .onChange(of: session.chat.items.last?.id) { _, _ in
-            // Eigener Prompt: wieder ans Ende, auch wenn vorher nach oben gescrollt.
-            if session.chat.items.last?.isUser == true {
-                following = true
-                withAnimation { position.scrollTo(edge: .bottom) }
-            }
+            scroll(follow.lastItemChanged(isUser: session.chat.items.last?.isUser == true))
         }
         .scrollDismissesKeyboard(.interactively)
         // Ein Tipp in den Verlauf schließt die Tastatur. Gleichzeitig, damit
@@ -231,7 +197,7 @@ struct ChatView: View {
                     .onDisappear { questionsHeight = 0 }
                 }
                 Composer(sessionID: sessionID, working: info.working, onError: { error = $0 },
-                         acceptsImages: session.acceptsImages, focus: $focus, text: $draft, prefill: $prefill,
+                         acceptsImages: session.acceptsImages, focus: $focus, draft: draftBinding, prefill: $prefill,
                          commands: SlashCommands.available(remote: session.commands, takes: info.takes),
                          sessionCommands: session.commands, takes: info.takes,
                          acceptsFiles: info.requests.contains("attachment_chunk"),
@@ -242,10 +208,7 @@ struct ChatView: View {
             // Ende steht, und springt dann ans Ende zurück.
             .overlay(alignment: .topTrailing) {
                 Button {
-                    following = true
-                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) {
-                        position.scrollTo(edge: .bottom)
-                    }
+                    scroll(follow.jumpToEnd())
                 } label: {
                     Image(systemName: "arrow.down")
                         .font(.system(size: 16, weight: .semibold))
@@ -254,12 +217,12 @@ struct ChatView: View {
                         .shadow(color: .black.opacity(0.15), radius: 3, y: 1)
                 }
                 .accessibilityLabel("Zum Ende")
-                .accessibilityHidden(atBottom)
+                .accessibilityHidden(follow.atBottom)
                 .padding(.trailing, 16)
                 .offset(y: -52)
-                .opacity(atBottom ? 0 : 1)
-                .allowsHitTesting(!atBottom)
-                .animation(.easeOut(duration: 0.2), value: atBottom)
+                .opacity(follow.atBottom ? 0 : 1)
+                .allowsHitTesting(!follow.atBottom)
+                .animation(.easeOut(duration: 0.2), value: follow.atBottom)
             }
         }
         .navigationTitle(info.title)
@@ -394,6 +357,19 @@ struct ChatView: View {
         }
     }
 
+    /// Führt aus, was `ChatFollow` entschieden hat.
+    private func scroll(_ scroll: ChatFollow.Scroll) {
+        switch scroll {
+        case .stay:
+            break
+        case .toEnd:
+            position.scrollTo(edge: .bottom)
+        case .toEndAnimated:
+            // Text kommt in Stücken: sanft nachziehen statt springen.
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { position.scrollTo(edge: .bottom) }
+        }
+    }
+
     /// Ein Sprung aus der Suche. Die Marke macht jeden Sprung neu, auch
     /// wenn derselbe Treffer zweimal hintereinander getippt wird.
     private struct JumpTarget: Equatable {
@@ -407,7 +383,7 @@ struct ChatView: View {
     private func jump(to target: JumpTarget, proxy: ScrollViewProxy) {
         // Wer springt, liest dort: nicht mehr ans Ende folgen, sonst zieht
         // die nächste Höhenänderung (Streaming, Nachmessen) zurück nach unten.
-        following = false
+        follow.jumped()
         withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) {
             proxy.scrollTo(target.rowID, anchor: .center)
         }

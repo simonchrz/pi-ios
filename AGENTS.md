@@ -42,6 +42,10 @@ große eingefügte Texte werden zugeklappt dargestellt.
   lokale Mitteilungen (`BackgroundWatch`, `BackgroundKeeper` in `PiApp.swift`).
   Kein Push. Tippen auf eine Mitteilung öffnet die Session; nach einem Turn
   kann man direkt aus der Mitteilung antworten (`NotificationRouter`).
+- Entwürfe je Session (`DraftStore`): Text, Chip, Bilder und Dateien bleiben
+  beim Verlassen der Session erhalten; Text und Chip auch über einen
+  Neustart (UserDefaults), Bilder und Dateien nur im Speicher.
+- Kopieren: ganze Antwort (Knopf unter fertigen Antworten) und Codeblöcke.
 - Ohne Verbindung werden Prompts vorgemerkt und beim Wiederverbinden der
   Reihe nach gesendet (`PromptQueue.swift`).
 - Im Vordergrund Haptik, wenn eine andere Session fertig wird oder fragt
@@ -60,6 +64,13 @@ große eingefügte Texte werden zugeklappt dargestellt.
 - `PiApp.xcodeproj` und `PiProto/Generated` sind Artefakte; Änderungen dort
   gehen beim nächsten `make` verloren.
 - Logik gehört in `Packages/PiKit` (testbar), nicht in die App-Views.
+  Beispiele: `ComposerDraft` (Eingabefeld), `ChatFollow` (wann der Chat
+  ans Ende scrollt), `ChatRow` (Tool-Gruppen).
+- `PiClient` ist auf mehrere Dateien verteilt: `PiClient.swift` (Zustand,
+  Kopplung, Verbindung, Frames), `+Sessions` (öffnen, Verlauf, Events),
+  `+Requests` (Requests und Aktionen), `+Launch` (neue Agents),
+  `+RelayAdmin` (Host-Freigabe, Schlüssel), dazu `PromptQueue` und
+  `SessionActions`.
 - Die App sieht nur die öffentliche PiKit-Oberfläche, nicht die Protokoll-
   Typen; nach draussen gehen immer eigene Info-Typen (`SessionInfo`,
   `RelayAdmin`).

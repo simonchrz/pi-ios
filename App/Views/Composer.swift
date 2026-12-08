@@ -14,7 +14,8 @@ struct Composer: View {
     let acceptsImages: Bool?
     /// Gehört dem Chat, damit ein Tipp in den Verlauf die Tastatur schließt.
     var focus: FocusState<ChatFocus?>.Binding
-    @Binding var text: String
+    /// Der Entwurf der Session: bleibt erhalten, wenn man sie verlässt.
+    @Binding var draft: ComposerDraft
     /// Text, den der Chat ins Feld legen will (Abzweigen). Der Composer
     /// übernimmt ihn ins Feld, nicht in den Chip, und setzt ihn auf nil.
     @Binding var prefill: String?
@@ -31,12 +32,11 @@ struct Composer: View {
     @Environment(PiClient.self) private var client
     @State private var refusal: Refusal?
     @State private var sending = false
-    @State private var attachments: [Attachment] = []
-    @State private var files: [FileAttachment] = []
-    /// Großer Text aus der Zwischenablage: als zugeklappter Chip statt
-    /// im Eingabefeld, damit dieses nicht aufpläht.
-    @State private var pasted: PastedText?
+    /// Großer Text aus der Zwischenablage steht als zugeklappter Chip
+    /// (`draft.chip`) statt im Eingabefeld, damit dieses nicht aufbläht.
     @State private var pastedExpanded = false
+    /// Vorschaubilder der angehängten Bilder, nach Bild-ID.
+    @State private var thumbs: [UUID: UIImage] = [:]
     @State private var pickerItems: [PhotosPickerItem] = []
     @State private var showPhotos = false
     @State private var showCamera = false
@@ -47,32 +47,11 @@ struct Composer: View {
     /// Was die App gerade selbst ins Feld schreibt: kein Einfügen.
     @State private var programmatic: String?
 
-    /// Ein angehängtes Bild: das Original, verkleinert wird beim Senden.
-    struct Attachment: Identifiable {
-        let id = UUID()
-        let data: Data
-        let thumbnail: UIImage
-    }
-
-    /// Eine angehängte Datei; ihre Bytes gehen als AttachmentChunks.
-    struct FileAttachment: Identifiable {
-        let id = UUID()
-        let name: String
-        let mimeType: String
-        let data: Data
-    }
-
-    /// Ein großer Textbaustein aus der Zwischenablage.
-    struct PastedText: Identifiable {
-        let id = UUID()
-        let text: String
-    }
-
     /// Ab dieser Länge wird eingefügter Text nicht mehr in das Feld
     /// geschrieben, sondern als zugeklappter Chip gezeigt.
     static let pasteCollapseLength = ComposerLogic.pasteCollapseLength
 
-    static let maxAttachments = 10
+    static let maxAttachments = ComposerDraft.maxImages
 
     /// Ein Befehl, der so nicht geht, mit dem Text, der sonst gesendet würde.
     struct Refusal {
@@ -82,14 +61,14 @@ struct Composer: View {
     }
 
     private var suggestions: [SlashCommand] {
-        guard attachments.isEmpty, focus.wrappedValue == .composer else { return [] }
-        return SlashCommands.suggestions(for: text, in: commands)
+        guard draft.images.isEmpty, focus.wrappedValue == .composer else { return [] }
+        return SlashCommands.suggestions(for: draft.text, in: commands)
     }
 
     /// Auch ohne Verbindung: der Prompt wird dann vorgemerkt.
     private var canSend: Bool {
-        ComposerLogic.canSend(text: text, attachments: attachments.count, files: files.count,
-                              chip: pasted?.text, sending: sending, ready: client.isPaired)
+        ComposerLogic.canSend(text: draft.text, attachments: draft.images.count, files: draft.files.count,
+                              chip: draft.chip, sending: sending, ready: client.isPaired)
     }
 
     var body: some View {
@@ -100,11 +79,14 @@ struct Composer: View {
                     setText("/\(command.name) ")
                 }
             }
-            if !attachments.isEmpty { thumbnails }
-            if !files.isEmpty { fileRows }
-            if let pasted { pastedChip(pasted) }
+            if !draft.images.isEmpty { thumbnails }
+            if !draft.files.isEmpty { fileRows }
+            if let chip = draft.chip, !chip.isEmpty { pastedChip(chip) }
             inputRow
         }
+        // Vorschaubilder fehlen, wenn der Entwurf von früher stammt oder nach
+        // einem Sendefehler zurückkommt; nicht mehr gebrauchte fallen weg.
+        .task(id: draft.images.map(\.id)) { await updateThumbnails() }
         .padding(.horizontal)
         .padding(.vertical, 8)
         .animation(.snappy(duration: 0.2), value: suggestions.map(\.id))
@@ -112,14 +94,14 @@ struct Composer: View {
                presenting: refusal) { r in
             // Mit allem, was noch angehängt ist: nichts geht verloren.
             Button("Als Text senden") {
-                sendText(r.text, chip: pasted?.text, images: attachments, files: files, delivery: r.delivery)
+                sendText(r.text, delivery: r.delivery)
             }
             Button("OK", role: .cancel) {}
         } message: { r in
             Text(r.message)
         }
         .photosPicker(isPresented: $showPhotos, selection: $pickerItems,
-                      maxSelectionCount: Self.maxAttachments - attachments.count,
+                      maxSelectionCount: max(1, draft.roomForImages),
                       selectionBehavior: .ordered, matching: .images)
         .onChange(of: pickerItems) { _, items in load(items) }
         .fullScreenCover(isPresented: $showCamera) {
@@ -162,15 +144,13 @@ struct Composer: View {
     private var thumbnails: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                ForEach(attachments) { a in
-                    Image(uiImage: a.thumbnail)
-                        .resizable()
-                        .scaledToFill()
+                ForEach(draft.images) { a in
+                    thumbnail(a.id)
                         .frame(width: 64, height: 64)
                         .clipShape(.rect(cornerRadius: 10))
                         .overlay(alignment: .topTrailing) {
                             Button {
-                                attachments.removeAll { $0.id == a.id }
+                                draft.images.removeAll { $0.id == a.id }
                             } label: {
                                 Image(systemName: "xmark.circle.fill")
                                     .symbolRenderingMode(.palette)
@@ -188,7 +168,7 @@ struct Composer: View {
 
     private var fileRows: some View {
         VStack(spacing: 6) {
-            ForEach(files) { f in
+            ForEach(draft.files) { f in
                 HStack(spacing: 8) {
                     Image(systemName: "doc.fill")
                         .foregroundStyle(.secondary)
@@ -198,7 +178,7 @@ struct Composer: View {
                     }
                     Spacer(minLength: 4)
                     Button {
-                        files.removeAll { $0.id == f.id }
+                        draft.files.removeAll { $0.id == f.id }
                     } label: {
                         Image(systemName: "xmark.circle.fill")
                             .symbolRenderingMode(.palette)
@@ -220,15 +200,32 @@ struct Composer: View {
     /// Schreibt großen Text aus dem Feld in den Chip (davorliegender
     /// Feldinhalt bleibt erhalten).
     private func collapsePasted(_ new: String) {
-        let merged = ComposerLogic.mergeChips(pasted?.text, new)
-        pasted = PastedText(text: merged)
+        draft.collapseIntoChip(new)
         pastedExpanded = false
-        text = ""
+    }
+
+    @ViewBuilder
+    private func thumbnail(_ id: UUID) -> some View {
+        if let image = thumbs[id] {
+            Image(uiImage: image)
+                .resizable()
+                .scaledToFill()
+        } else {
+            Rectangle().fill(.quaternary)
+        }
+    }
+
+    private func updateThumbnails() async {
+        let ids = Set(draft.images.map(\.id))
+        thumbs = thumbs.filter { ids.contains($0.key) }
+        for image in draft.images where thumbs[image.id] == nil {
+            if let thumb = await Self.thumbnail(image.data) { thumbs[image.id] = thumb }
+        }
     }
 
     /// Der zugeklappte Chip für eingefügten Text; Antippen klappt aus.
     @ViewBuilder
-    private func pastedChip(_ item: PastedText) -> some View {
+    private func pastedChip(_ chip: String) -> some View {
         VStack(spacing: 4) {
             Button {
                 withAnimation(.snappy(duration: 0.2)) { pastedExpanded.toggle() }
@@ -238,7 +235,7 @@ struct Composer: View {
                         .foregroundStyle(.secondary)
                     VStack(alignment: .leading, spacing: 1) {
                         Text("Eingefügter Text").font(.footnote)
-                        Text("\(item.text.count) Zeichen · " + byteCount(item.text.utf8.count))
+                        Text("\(chip.count) Zeichen · " + byteCount(chip.utf8.count))
                             .font(.caption2).foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 4)
@@ -253,14 +250,14 @@ struct Composer: View {
             if pastedExpanded {
                 VStack(alignment: .leading, spacing: 6) {
                     ScrollView {
-                        Text(item.text)
+                        Text(chip)
                             .font(.caption.monospaced())
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .textSelection(.enabled)
                     }
                     .frame(maxHeight: 180)
                     Button("Entfernen", role: .destructive) {
-                        pasted = nil
+                        draft.chip = nil
                         pastedExpanded = false
                     }
                     .font(.caption)
@@ -276,12 +273,12 @@ struct Composer: View {
         HStack(alignment: .bottom, spacing: 8) {
             attachMenu
 
-            TextField(working ? "Nachricht für danach…" : "Nachricht an pi…", text: $text, axis: .vertical)
+            TextField(working ? "Nachricht für danach…" : "Nachricht an pi…", text: $draft.text, axis: .vertical)
                 .lineLimit(1...8)
                 .focused(focus, equals: .composer)
                 // Großer Text, der in einem Rutsch reingeklebt wird
                 // (System-Einfügen), wandert in den zugeklappten Chip.
-                .onChange(of: text) { old, new in
+                .onChange(of: draft.text) { old, new in
                     let collapse = ComposerLogic.collapsesIntoChip(old: old, new: new, programmatic: programmatic)
                     programmatic = nil
                     if collapse { collapsePasted(new) }
@@ -337,15 +334,14 @@ struct Composer: View {
             return
         }
         if let string = board.string {
-            switch ComposerLogic.classify(clipboard: string) {
-            case .chip(let chipText):
-                pasted = PastedText(text: ComposerLogic.mergeChips(pasted?.text, chipText))
-                pastedExpanded = false
-            case .append(let shortText):
-                setText(ComposerLogic.appended(into: text, from: shortText))
-            case .nothing:
+            let before = draft.text
+            guard draft.paste(string) else {
                 onError("Die Zwischenablage enthält nichts, das man einfügen könnte.")
+                return
             }
+            // Selbst geschrieben: kein Einfügen, das in den Chip wandert.
+            if draft.text != before { programmatic = draft.text }
+            pastedExpanded = false
             return
         }
         onError("Die Zwischenablage enthält nichts, das man einfügen könnte.")
@@ -368,7 +364,7 @@ struct Composer: View {
                 .font(.system(size: 30))
                 .foregroundStyle(imagesUnsupported ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
         }
-        .disabled(attachments.count >= Self.maxAttachments || sending)
+        .disabled(draft.roomForImages == 0 || sending)
         .accessibilityLabel("Anhänge")
     }
 
@@ -377,12 +373,13 @@ struct Composer: View {
         pickerItems = []
         Task {
             for item in items {
-                guard attachments.count < Self.maxAttachments else { break }
+                guard draft.roomForImages > 0 else { break }
                 do {
                     guard let data = try await item.loadTransferable(type: Data.self),
                           let thumb = await Self.thumbnail(data)
                     else { throw ImagePreparationError.unreadable }
-                    attachments.append(Attachment(data: data, thumbnail: thumb))
+                    let image = ComposerDraft.Image(data: data)
+                    if draft.addImage(image) { thumbs[image.id] = thumb }
                 } catch {
                     onError(ImagePreparationError.unreadable.localizedDescription)
                 }
@@ -391,8 +388,11 @@ struct Composer: View {
     }
 
     private func add(camera image: UIImage) {
-        guard attachments.count < Self.maxAttachments, let data = image.jpegData(compressionQuality: 0.95) else { return }
-        attachments.append(Attachment(data: data, thumbnail: image.preparingThumbnail(of: CGSize(width: 192, height: 192)) ?? image))
+        guard draft.roomForImages > 0, let data = image.jpegData(compressionQuality: 0.95) else { return }
+        let attached = ComposerDraft.Image(data: data)
+        if draft.addImage(attached) {
+            thumbs[attached.id] = image.preparingThumbnail(of: CGSize(width: 192, height: 192)) ?? image
+        }
     }
 
     private func loadFile(_ url: URL) {
@@ -400,21 +400,18 @@ struct Composer: View {
         // URL aus der Zwischenablage hat keine, dann liefert der Aufruf false.
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        let existing = files.map(\.data.count)
         // Erst die Größe, dann lesen: eine riesige Datei gar nicht erst laden.
-        if let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize,
-           !ComposerLogic.fileFits(size: size, existing: existing) {
+        if let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, !draft.fileFits(size: size) {
             onError(Self.tooLargeMessage(url.lastPathComponent))
             return
         }
         do {
             let data = try Data(contentsOf: url)
-            guard ComposerLogic.fileFits(size: data.count, existing: existing) else {
+            let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
+            guard draft.addFile(.init(name: url.lastPathComponent, mimeType: mime, data: data)) else {
                 onError(Self.tooLargeMessage(url.lastPathComponent))
                 return
             }
-            let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
-            files.append(FileAttachment(name: url.lastPathComponent, mimeType: mime, data: data))
         } catch {
             onError("Die Datei ließ sich nicht lesen.")
         }
@@ -427,9 +424,9 @@ struct Composer: View {
 
     /// Schreibt Text ins Feld, ohne dass er als Einfügen in den Chip wandert.
     private func setText(_ value: String) {
-        guard value != text else { return }
+        guard value != draft.text else { return }
         programmatic = value
-        text = value
+        draft.text = value
     }
 
     private static func thumbnail(_ data: Data) async -> UIImage? {
@@ -437,17 +434,15 @@ struct Composer: View {
     }
 
     private func send(_ delivery: PiClient.Delivery) {
-        let sent = attachments
-        let sentFiles = files
-        let decision = ComposerLogic.decide(input: text, hasAttachments: !sent.isEmpty || !sentFiles.isEmpty,
-                                            chip: pasted?.text, remote: sessionCommands, takes: takes)
+        let decision = ComposerLogic.decide(input: draft.text, hasAttachments: draft.hasAttachments,
+                                            chip: draft.chip, remote: sessionCommands, takes: takes)
         switch decision {
         case .nothing:
             return
         case .prompt(let prompt):
-            sendText(prompt, chip: pasted?.text, images: sent, files: sentFiles, delivery: delivery)
+            sendText(prompt, delivery: delivery)
         case .command(let action):
-            text = ""
+            draft.text = ""
             focus.wrappedValue = nil
             onCommand(action)
         case .refuse(let message, let prompt):
@@ -455,39 +450,31 @@ struct Composer: View {
         }
     }
 
-    /// Sendet `typed` mit dem Chip davor. Schlägt das fehl, kommen Text,
-    /// Chip, Bilder und Dateien zurück, ohne Neues zu überschreiben.
-    private func sendText(_ typed: String, chip: String?, images sent: [Attachment],
-                          files sentFiles: [FileAttachment], delivery: PiClient.Delivery) {
+    /// Sendet `typed` mit Chip, Bildern und Dateien des Entwurfs. Schlägt das
+    /// fehl, kommt alles zurück, ohne inzwischen Eingegebenes zu überschreiben.
+    private func sendText(_ typed: String, delivery: PiClient.Delivery) {
+        let sent = draft.take()
+        pastedExpanded = false
         // Ein riesiger Chip geht als Textdatei mit; mit Bildern bleibt ihnen
         // die Hälfte des Frames.
-        let textRoom = client.imageByteLimit / (sent.isEmpty ? 1 : 2)
-        let plan = ComposerLogic.outgoing(prompt: typed, chip: chip, limit: textRoom, acceptsFiles: acceptsFiles)
+        let textRoom = client.imageByteLimit / (sent.images.isEmpty ? 1 : 2)
+        let plan = ComposerLogic.outgoing(prompt: typed, chip: sent.chip, limit: textRoom, acceptsFiles: acceptsFiles)
         let outgoing = plan.text
-        setText("")
-        attachments = []
-        files = []
-        pasted = nil
-        pastedExpanded = false
         sending = true
         Task {
             defer { sending = false }
             do {
                 let limit = try client.imageRoom(for: outgoing)
-                let originals = sent.map(\.data)
+                let originals = sent.images.map(\.data)
                 // Verkleinern kostet Zeit: nicht auf dem Main Thread.
                 let images = try await Task.detached(priority: .userInitiated) {
                     try ImagePreparer.prepare(originals, limit: limit)
                 }.value
-                let prepared = (plan.chipFile.map { [$0] } ?? [])
-                    + sentFiles.map { PreparedFile(name: $0.name, mimeType: $0.mimeType, data: $0.data) }
+                let prepared = (plan.chipFile.map { [$0] } ?? []) + sent.files.map(\.prepared)
                 try await client.prompt(outgoing, images: images, files: prepared, to: sessionID, delivery: delivery)
             } catch {
-                let back = ComposerLogic.restore(typed: typed, chip: chip, field: text, currentChip: pasted?.text)
-                if let restored = back.text { setText(restored) }
-                if let restoredChip = back.chip, restoredChip != pasted?.text { pasted = PastedText(text: restoredChip) }
-                attachments = sent + attachments
-                files = sentFiles + files
+                // Selbst geschrieben: kein Einfügen, das in den Chip wandert.
+                if let restored = draft.restore(sent, typed: typed) { programmatic = restored }
                 onError(error.localizedDescription)
             }
         }

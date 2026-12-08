@@ -9,6 +9,7 @@ struct PiApp: App {
     @Environment(\.scenePhase) private var scenePhase
     @State private var background: BackgroundKeeper
     @State private var router: NotificationRouter
+    @State private var drafts = DraftStore(defaults: .standard)
 
     init() {
         let client = PiClient(deviceLabel: UIDevice.current.name, historyCache: FileHistoryCache())
@@ -27,6 +28,7 @@ struct PiApp: App {
             RootView()
                 .environment(client)
                 .environment(router)
+                .environment(drafts)
                 .onOpenURL { url in
                     // Ein gescannter QR-Code mit pirc://join öffnet die App direkt.
                     if let link = JoinLink(link: url.absoluteString) {
@@ -45,6 +47,7 @@ struct PiApp: App {
                 client.connect()
                 if client.isPaired { BackgroundKeeper.requestPermission() }
             case .background:
+                drafts.save()
                 background.start(client)
             default: break
             }
