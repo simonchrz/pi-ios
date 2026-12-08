@@ -135,6 +135,36 @@ import Testing
         #expect(MarkdownBlock.parse("Text\n```py\nprint(1)") == [.paragraph("Text"), .code(language: "py", code: "print(1)")])
     }
 
+    @Test func parsesTables() {
+        let text = """
+        Vorher.
+
+        | Variante | Aufwand |
+        |---|---|
+        | A | klein |
+        | B | groß |
+
+        Danach.
+        """
+        #expect(MarkdownBlock.parse(text) == [
+            .paragraph("Vorher."),
+            .table(header: ["Variante", "Aufwand"], rows: [["A", "klein"], ["B", "groß"]]),
+            .paragraph("Danach."),
+        ])
+    }
+
+    @Test func pipesInTextStayParagraph() {
+        let blocks = MarkdownBlock.parse("Entweder A | B oder C\nund weiter")
+        #expect(blocks == [.paragraph("Entweder A | B oder C\nund weiter")])
+    }
+
+    @Test func halfWrittenTableStaysParagraph() {
+        // Beim Streaming steht erst die Kopfzeile da: kein Trenner, also
+        // bleibt es Absatz, bis die Trennzeile ankommt.
+        let blocks = MarkdownBlock.parse("| Variante | Aufwand |")
+        #expect(blocks == [.paragraph("| Variante | Aufwand |")])
+    }
+
     @Test func growingTextOnlyChangesLastBlock() {
         let full = "## A\n\nEins zwei.\n\nDrei vier fünf sechs."
         var previous = MarkdownBlock.parse("")

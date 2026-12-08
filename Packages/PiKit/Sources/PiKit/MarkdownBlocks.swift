@@ -10,6 +10,7 @@ public enum MarkdownBlock: Equatable, Sendable {
     case paragraph(String)
     case heading(level: Int, text: String)
     case code(language: String, code: String)
+    case table(header: [String], rows: [[String]])
 
     public static func parse(_ text: String) -> [MarkdownBlock] {
         scan(text[...]).blocks
@@ -21,19 +22,35 @@ public enum MarkdownBlock: Equatable, Sendable {
     static func scan(_ text: Substring) -> (blocks: [MarkdownBlock], safeUTF8: Int, safeCount: Int) {
         var out: [MarkdownBlock] = []
         var para: [Substring] = []
+        var tableBuf: [Substring] = []
         var code: [Substring]?
         var language = ""
         var offset = 0
         var safe = (utf8: 0, count: 0)
 
+        /// Gesammelte Zeilen auswerten: Zwei oder mehr mit Trenner sind eine
+        /// Tabelle, sonst gehöten sie zum Absatz.
+        func resolveTable() {
+            guard !tableBuf.isEmpty else { return }
+            if tableBuf.count >= 2, isTableSeparator(tableBuf[1]) {
+                let header = tableCells(tableBuf[0])
+                let rows = tableBuf.dropFirst(2).map(tableCells)
+                out.append(.table(header: header, rows: rows))
+            } else {
+                para.append(contentsOf: tableBuf)
+            }
+            tableBuf = []
+        }
+
         func flush() {
+            resolveTable()
             let joined = para.joined(separator: "\n").trimmingCharacters(in: .newlines)
             if !joined.isEmpty { out.append(.paragraph(joined)) }
             para = []
         }
 
         for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
-            if code == nil, para.isEmpty { safe = (offset, out.count) }
+            if code == nil, para.isEmpty, tableBuf.isEmpty { safe = (offset, out.count) }
             offset += line.utf8.count + 1
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             if code != nil {
@@ -46,15 +63,20 @@ public enum MarkdownBlock: Equatable, Sendable {
                 continue
             }
             if trimmed.hasPrefix("```") {
+                resolveTable()
                 flush()
                 language = String(trimmed.dropFirst(3)).trimmingCharacters(in: .whitespaces)
                 code = []
             } else if let level = headingLevel(trimmed) {
+                resolveTable()
                 flush()
                 out.append(.heading(level: level, text: String(trimmed.dropFirst(level)).trimmingCharacters(in: .whitespaces)))
             } else if trimmed.isEmpty {
                 flush()
+            } else if line.contains("|") {
+                tableBuf.append(line)
             } else {
+                resolveTable()
                 para.append(line)
             }
         }
@@ -67,6 +89,21 @@ public enum MarkdownBlock: Equatable, Sendable {
         let hashes = line.prefix { $0 == "#" }.count
         guard (1...6).contains(hashes), line.dropFirst(hashes).first == " " else { return nil }
         return hashes
+    }
+
+    /// Eine Zeile nur aus Trennern und senkrechten Strichen, mit mindestens
+    /// einem Strich: die Trennzeile unter dem Kopf einer Tabelle.
+    private static func isTableSeparator(_ line: Substring) -> Bool {
+        guard line.contains("-") else { return false }
+        return Set(line).isSubset(of: Set("-:| "))
+    }
+
+    private static func tableCells(_ line: Substring) -> [String] {
+        var t = line.trimmingCharacters(in: .whitespaces)
+        if t.hasPrefix("|") { t = String(t.dropFirst()) }
+        if t.hasSuffix("|") { t = String(t.dropLast()) }
+        return t.split(separator: "|", omittingEmptySubsequences: false)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
     }
 }
 

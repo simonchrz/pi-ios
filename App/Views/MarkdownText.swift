@@ -60,6 +60,8 @@ struct MarkdownBlockView: View, Equatable {
                 .font(level <= 1 ? .title3.bold() : level == 2 ? .headline : .subheadline.bold())
         case .paragraph(let para):
             text(Self.cachedInline(para), before: fresh?.before.flatMap(\.paragraphText).map(Self.cachedInline))
+        case .table(let header, let rows):
+            TableView(header: header, rows: rows)
         }
     }
 
@@ -98,6 +100,46 @@ private extension MarkdownBlock {
     var paragraphText: String? { if case .paragraph(let t) = self { t } else { nil } }
     var headingText: String? { if case .heading(_, let t) = self { t } else { nil } }
     var codeText: String? { if case .code(_, let c) = self { c } else { nil } }
+}
+
+/// Eine Markdown-Tabelle als echte Tabelle: Kopfzeile abgesetzt, Zeilen mit
+/// trennenden Linien; breite Tabellen scrollen seitlich.
+struct TableView: View {
+    let header: [String]
+    let rows: [[String]]
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 0) {
+                GridRow {
+                    ForEach(Array(header.enumerated()), id: \.offset) { _, cell in
+                        cellText(cell).font(.caption.bold())
+                    }
+                }
+                .padding(.vertical, 6)
+                .overlay(Divider(), alignment: .bottom)
+                ForEach(Array(rows.enumerated()), id: \.offset) { i, row in
+                    GridRow {
+                        ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
+                            cellText(cell).font(.caption)
+                        }
+                    }
+                    .padding(.vertical, 6)
+                    .overlay(Divider(), alignment: .bottom)
+                    .background {
+                        if i % 2 == 1 { Rectangle().fill(.quaternary.opacity(0.35)) }
+                    }
+                }
+            }
+            .fixedSize(horizontal: true, vertical: false)
+        }
+        .padding(.horizontal, 10)
+        .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 8))
+    }
+
+    private func cellText(_ text: String) -> Text {
+        Text(AttributedString(text))
+    }
 }
 
 struct CodeBlock: View {
