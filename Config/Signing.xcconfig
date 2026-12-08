@@ -1,0 +1,6 @@
+// Signing-Team für PiApp und ShareExtension.
+// Die Team-ID steht nicht im Repo: `make signing` schreibt sie aus TEAM in
+// Makefile.local nach Config/Signing.local.xcconfig (ignoriert). Fehlt die
+// Datei, bleibt das Team leer (Simulator-Builds und CI brauchen keins).
+DEVELOPMENT_TEAM =
+#include? "Signing.local.xcconfig"

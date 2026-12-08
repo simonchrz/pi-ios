@@ -4,11 +4,19 @@ options:
   deploymentTarget:
     iOS: "18.0"
   createIntermediateGroups: true
+  # Setzt LastUpgradeCheck, sonst bietet Xcode bei jedem Öffnen ein Upgrade an.
+  xcodeVersion: "27.3"
+configFiles:
+  # Team-ID kommt lokal aus Config/Signing.local.xcconfig (make signing).
+  Debug: Config/Signing.xcconfig
+  Release: Config/Signing.xcconfig
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    DEVELOPMENT_TEAM: ""
     CODE_SIGN_STYLE: Automatic
+    # Von Xcode 27.3 beim Projekt-Upgrade empfohlen.
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    STRING_CATALOG_GENERATE_SYMBOLS: YES
 packages:
   PiKit:
     path: Packages/PiKit

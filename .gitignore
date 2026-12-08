@@ -6,3 +6,4 @@ DerivedData/
 *.xcuserstate
 build/
 Makefile.local
+Config/Signing.local.xcconfig

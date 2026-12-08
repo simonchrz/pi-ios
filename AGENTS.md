@@ -85,6 +85,10 @@ große eingefügte Texte werden zugeklappt dargestellt.
   `RelayAdmin`).
 - Signing fürs echte iPhone läuft über `make run`; Gerät und Team stehen in
   der ignorierten `Makefile.local` (Vorlage `Makefile.local.example`), nie im Repo.
+  `make`/`make run` schreiben das Team zusätzlich in die ignorierte
+  `Config/Signing.local.xcconfig` (eingebunden über `Config/Signing.xcconfig`),
+  damit auch Xcode selbst signiert. Team nie in Xcodes Signing-Reiter setzen:
+  das landet in der pbxproj und damit im öffentlichen Repo.
 - `make test`/`make run` nehmen Xcode-beta (27.3), wenn es installiert ist;
   `xcode-select` nicht umstellen.
 - Tests: `make test`; vor jedem Commit mindestens einmal. CI

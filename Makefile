@@ -1,4 +1,4 @@
-.PHONY: all proto generate open test clean run
+.PHONY: all proto generate open test clean run signing
 
 # Gerät und Signing-Team stehen nicht im Repo, sondern in der ignorierten
 # Makefile.local (Vorlage: Makefile.local.example).
@@ -21,8 +21,17 @@ proto:
 	scripts/generate-proto.sh
 
 # Xcode-Projekt aus project.yml erzeugen
-generate:
+generate: signing
 	xcodegen
+
+# TEAM aus Makefile.local in die ignorierte Config/Signing.local.xcconfig
+# schreiben, damit auch Xcode selbst (Run-Knopf, Archive) signieren kann.
+# Ohne TEAM passiert nichts; geschrieben wird nur bei einer Änderung.
+signing:
+ifneq ($(strip $(TEAM)),)
+	@line='DEVELOPMENT_TEAM = $(TEAM)'; f=Config/Signing.local.xcconfig; \
+	  test "$$(cat $$f 2>/dev/null)" = "$$line" || { echo "$$line" > $$f; echo "$$f geschrieben"; }
+endif
 
 # Projekt in Xcode öffnen
 open:
@@ -35,7 +44,7 @@ test:
 # Auf dem iPhone bauen und installieren. Der Pfad der .app kommt aus den
 # Build-Einstellungen und wird erst nach dem Build bestimmt: make expandiert
 # ein Rezept vor dem ersten Befehl, ein $(shell find …) fände den alten Build.
-run:
+run: signing
 	@test -n "$(IPHONE)" -a -n "$(TEAM)" || { echo "IPHONE und TEAM in Makefile.local setzen (siehe Makefile.local.example)"; exit 1; }
 	xcodebuild build -project PiApp.xcodeproj -scheme PiApp \
 	  -destination "id=$(IPHONE)" DEVELOPMENT_TEAM=$(TEAM) -allowProvisioningUpdates
