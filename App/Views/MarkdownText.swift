@@ -109,18 +109,47 @@ struct TableView: View {
     let header: [String]
     let rows: [[String]]
 
+    private var columnCount: Int {
+        max(header.count, rows.map(\.count).max() ?? 0)
+    }
+
+    /// Die Breite je Spalte aus der längsten Zelle, gemessen mit der
+    /// angezeigten Schrift. Füllt jede Zelle ihre Spalte explicit, wirkt die
+    /// Schummerung lückenlos — im Gegensatz zu maxWidth, das der
+    /// horizontale ScrollView wieder auf die Inhaltsbreite schrumpft.
+    private var widths: [CGFloat] {
+        (0..<columnCount).map { c in
+            var widest: CGFloat = 0
+            for row in [header] + rows where c < row.count {
+                let size = (plain(row[c]) as NSString).size(withAttributes: [.font: Self.captionFont])
+                widest = max(widest, ceil(size.width))
+            }
+            return widest + 24 // Zellen-Polster plus Luft für Fett
+        }
+    }
+
+    private static let captionFont = UIFont.preferredFont(forTextStyle: .caption1)
+
+    /// Der Zelltext ohne Markdown-Zeichen, für die Breite.
+    private func plain(_ text: String) -> String {
+        text.replacingOccurrences(of: "**", with: "")
+            .replacingOccurrences(of: "`", with: "")
+            .replacingOccurrences(of: "*", with: "")
+    }
+
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
+            let columns = widths
             Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
                 GridRow {
-                    ForEach(Array(header.enumerated()), id: \.offset) { _, cell in
-                        cellView(cell, bold: true, shade: false)
+                    ForEach(Array(header.enumerated()), id: \.offset) { i, cell in
+                        cellView(cell, width: columns[i], bold: true, shade: false)
                     }
                 }
                 ForEach(Array(rows.enumerated()), id: \.offset) { i, row in
                     GridRow {
-                        ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
-                            cellView(cell, bold: false, shade: i % 2 == 1)
+                        ForEach(Array(row.enumerated()), id: \.offset) { c, cell in
+                            cellView(cell, width: columns[c], bold: false, shade: i % 2 == 1)
                         }
                     }
                 }
@@ -131,14 +160,14 @@ struct TableView: View {
         .background(.quaternary.opacity(0.35), in: .rect(cornerRadius: 8))
     }
 
-    /// Eine Zelle: Inline-Formatierung wie im Chat, volle Spaltenbreite,
+    /// Eine Zelle: Inline-Formatierung wie im Chat, feste Spaltenbreite,
     /// damit die Schummerung der Zeile lückenlos wirkt.
-    private func cellView(_ text: String, bold: Bool, shade: Bool) -> some View {
+    private func cellView(_ text: String, width: CGFloat, bold: Bool, shade: Bool) -> some View {
         Text(MarkdownBlockView.cachedInline(text))
             .font(bold ? .caption.bold() : .caption)
             .padding(.vertical, 6)
             .padding(.horizontal, 8)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(width: width, alignment: .leading)
             .background(shade ? Color.secondary.opacity(0.12) : .clear)
             .overlay(alignment: .bottom) {
                 if bold { Rectangle().frame(height: 1).foregroundStyle(.quaternary) }
