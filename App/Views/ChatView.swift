@@ -104,7 +104,11 @@ struct ChatView: View {
         .onScrollGeometryChange(for: CGSize.self) { geo in
             CGSize(width: geo.containerSize.height, height: geo.contentSize.height)
         } action: { old, new in
-            // Inhalt wächst (Streaming) oder die Tastatur kommt: unten bleiben.
+            // Inhalt wächst (Streaming, Nachlauf des Verlaufs) oder die
+            // Tastatur kommt: unten bleiben. Die gemessene Höhe ist das
+            // echte „fertig gerendert“-Zeichen — deshalb zieht hier nach,
+            // sobald die LazyVStack ihre Zeilen gemessen hat, statt auf
+            // Timer zu warten.
             if following, !scrolling, new != old {
                 // Text kommt in Stücken: sanft nachziehen statt springen.
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { position.scrollTo(edge: .bottom) }
@@ -123,21 +127,13 @@ struct ChatView: View {
         }
         .onChange(of: session.chat.loading, initial: true) { _, loading in
             // Erst wenn der komplette Verlauf da ist, unten einpendeln —
-            // die LazyVStack braucht noch einen Run, bis alles gemessen ist.
+            // der Nachlauf, falls die LazyVStack ihre Zeilen später misst,
+            // kommt aus dem Inhalts-Beobachter oben, nicht aus Timern.
             guard !loading else { return }
             let first = initialLoad
             initialLoad = false
             guard first || following else { return }
             position.scrollTo(edge: .bottom)
-            Task {
-                // Lange Verläufe misst die LazyVStack in mehreren Runs nach;
-                // zwei Nachzüge fangen auch späte Höhenänderungen ab.
-                for delay in [150, 400] {
-                    try? await Task.sleep(for: .milliseconds(delay))
-                    guard following, !scrolling else { return }
-                    position.scrollTo(edge: .bottom)
-                }
-            }
         }
         .onChange(of: session.chat.items.last?.id) { _, _ in
             // Eigener Prompt: wieder ans Ende, auch wenn vorher nach oben gescrollt.
