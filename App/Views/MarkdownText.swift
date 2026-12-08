@@ -102,9 +102,9 @@ private extension MarkdownBlock {
     var codeText: String? { if case .code(_, let c) = self { c } else { nil } }
 }
 
-/// Eine Markdown-Tabelle als echte Tabelle: Jede Zeile von Rand zu Rand
-/// geschummert, Kopfzeile abgesetzt, Zellen wie im übrigen Chat geparst;
-/// breite Tabellen scrollen seitlich.
+/// Eine Markdown-Tabelle als echte Tabelle: Jede Zeile als HStack mit
+/// festem Hintergrund über die ganze Breite — so reißt die Schummerung
+/// nicht an Zellenrändern ab. Breite Tabellen scrollen seitlich.
 struct TableView: View {
     let header: [String]
     let rows: [[String]]
@@ -113,22 +113,28 @@ struct TableView: View {
         max(header.count, rows.map(\.count).max() ?? 0)
     }
 
-    /// Die Breite je Spalte aus der längsten Zelle, gemessen mit der
-    /// angezeigten Schrift. Füllt jede Zelle ihre Spalte explicit, wirkt die
-    /// Schummerung lückenlos — im Gegensatz zu maxWidth, das der
-    /// horizontale ScrollView wieder auf die Inhaltsbreite schrumpft.
+    /// Die Breite je Spalte: längste Zelle, mit der Schrift ihrer Zeile
+    /// gemessen (Kopfzeile fett), plus Zellen-Polster und Luft.
     private var widths: [CGFloat] {
         (0..<columnCount).map { c in
             var widest: CGFloat = 0
-            for row in [header] + rows where c < row.count {
+            let headerSize = (plain(header[c]) as NSString).size(withAttributes: [.font: Self.headerFont])
+            widest = ceil(headerSize.width)
+            for row in rows where c < row.count {
                 let size = (plain(row[c]) as NSString).size(withAttributes: [.font: Self.captionFont])
                 widest = max(widest, ceil(size.width))
             }
-            return widest + 24 // Zellen-Polster plus Luft für Fett
+            return widest + 24
         }
     }
 
     private static let captionFont = UIFont.preferredFont(forTextStyle: .caption1)
+
+    private static let headerFont: UIFont = {
+        let base = UIFont.preferredFont(forTextStyle: .caption1)
+        guard let traits = base.fontDescriptor.withSymbolicTraits(.traitBold) else { return base }
+        return UIFont(descriptor: traits, size: 0)
+    }()
 
     /// Der Zelltext ohne Markdown-Zeichen, für die Breite.
     private func plain(_ text: String) -> String {
@@ -140,18 +146,22 @@ struct TableView: View {
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             let columns = widths
-            Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
-                GridRow {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 0) {
                     ForEach(Array(header.enumerated()), id: \.offset) { i, cell in
-                        cellView(cell, width: columns[i], bold: true, shade: false)
+                        cellView(cell, width: columns[i], bold: true)
                     }
                 }
+                .overlay(alignment: .bottom) {
+                    Rectangle().frame(height: 1).foregroundStyle(.quaternary)
+                }
                 ForEach(Array(rows.enumerated()), id: \.offset) { i, row in
-                    GridRow {
+                    HStack(spacing: 0) {
                         ForEach(Array(row.enumerated()), id: \.offset) { c, cell in
-                            cellView(cell, width: columns[c], bold: false, shade: i % 2 == 1)
+                            cellView(cell, width: columns[c], bold: false)
                         }
                     }
+                    .background(i % 2 == 1 ? Color.secondary.opacity(0.12) : .clear)
                 }
             }
             .fixedSize(horizontal: true, vertical: false)
@@ -160,18 +170,13 @@ struct TableView: View {
         .background(.quaternary.opacity(0.35), in: .rect(cornerRadius: 8))
     }
 
-    /// Eine Zelle: Inline-Formatierung wie im Chat, feste Spaltenbreite,
-    /// damit die Schummerung der Zeile lückenlos wirkt.
-    private func cellView(_ text: String, width: CGFloat, bold: Bool, shade: Bool) -> some View {
+    /// Eine Zelle: Inline-Formatierung wie im Chat, feste Spaltenbreite.
+    private func cellView(_ text: String, width: CGFloat, bold: Bool) -> some View {
         Text(MarkdownBlockView.cachedInline(text))
             .font(bold ? .caption.bold() : .caption)
             .padding(.vertical, 6)
             .padding(.horizontal, 8)
             .frame(width: width, alignment: .leading)
-            .background(shade ? Color.secondary.opacity(0.12) : .clear)
-            .overlay(alignment: .bottom) {
-                if bold { Rectangle().frame(height: 1).foregroundStyle(.quaternary) }
-            }
     }
 }
 
