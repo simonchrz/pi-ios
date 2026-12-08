@@ -125,4 +125,46 @@ private func eventually(_ what: String, _ condition: () -> Bool) async throws {
         #expect(relay.launches.isEmpty)
         client.disconnect()
     }
+
+    @Test func launchedAgentGetsItsNameAndFolderUsesHaveDates() async throws {
+        let relay = FakeRelay()
+        relay.withLauncher = true
+        let client = PiClient(store: MemoryStore(), connector: relay, deviceLabel: "test")
+        try client.pair(with: JoinLink(relay: relayURL, token: "tok"))
+        try await eventually("gelistet") { client.sessions.count == 1 && client.launchers.count == 1 }
+        let host = try #require(client.agentHosts.first)
+
+        // Laufende Ordner gelten als jetzt benutzt, gespeicherte mit ihrem Datum.
+        let before = Date()
+        let uses = await client.folderUses(on: host)
+        #expect(uses.map(\.path) == ["/Users/simon/src/app", "/Users/simon/src/neu", "/Users/simon/src/alt"])
+        #expect((uses[0].lastUsed ?? .distantPast) >= before.addingTimeInterval(-1))
+        #expect(uses[1].lastUsed == Date(timeIntervalSince1970: 1001))
+        #expect(uses[2].lastUsed == Date(timeIntervalSince1970: 1000))
+
+        // Ein Name wird nach dem Start auf die neue Session gesetzt, ohne Leerraum.
+        _ = try await client.launch(in: "~/src/app", name: "  Neu  ", on: host)
+        #expect(relay.renames == ["Neu"])
+        client.disconnect()
+    }
+
+    @Test func silentLaunchTimesOut() async throws {
+        let relay = FakeRelay()
+        relay.withLauncher = true
+        relay.launchAnnounces = false
+        let client = PiClient(store: MemoryStore(), connector: relay, deviceLabel: "test")
+        client.launchTimeout = .milliseconds(100)
+        try client.pair(with: JoinLink(relay: relayURL, token: "tok"))
+        try await eventually("gelistet") { client.launchers.count == 1 }
+        let host = try #require(client.agentHosts.first)
+        do {
+            _ = try await client.launch(in: "~/src/app", name: "", on: host)
+            Issue.record("Start ohne Meldung hätte scheitern müssen")
+        } catch let error as PiError {
+            #expect(error.code == .timeout)
+        }
+        #expect(relay.launches.count == 1)
+        #expect(client.sessions.count == 1)
+        client.disconnect()
+    }
 }

@@ -146,6 +146,8 @@ public final class PiClient {
     /// Sessions, die ein Launch gestartet hat: launch_id → Session.
     private var launched: [String: String] = [:]
     private var launchWaiters: [String: CheckedContinuation<String?, Never>] = [:]
+    /// So lange wartet der Start auf den neuen pi, nachdem der Launcher lief.
+    @ObservationIgnored var launchTimeout: Duration = .seconds(30)
 
     private struct Pending {
         let to: SessionRef
@@ -873,8 +875,6 @@ public struct QuestionnaireReply: Equatable, Sendable {
 // MARK: - Neue Agents
 
 extension PiClient {
-    /// So lange wartet der Start auf den neuen pi, nachdem der Launcher lief.
-    static let launchTimeout: Duration = .seconds(30)
 
     /// Ordner für einen neuen Agent auf `host`: die der laufenden Sessions,
     /// dann die gespeicherter Sessions (ListPastSessions), neueste zuerst.
@@ -959,7 +959,8 @@ extension PiClient {
         return await withCheckedContinuation { c in
             launchWaiters[requestID] = c
             Task { [weak self] in
-                try? await Task.sleep(for: Self.launchTimeout)
+                guard let limit = self?.launchTimeout else { return }
+                try? await Task.sleep(for: limit)
                 self?.launchWaiters.removeValue(forKey: requestID)?.resume(returning: nil)
             }
         }

@@ -92,6 +92,9 @@ final class FakeRelay: WebSocketConnector, @unchecked Sendable {
     var sessionLaunches = false
     var launches: [Pirc_V1alpha1_Launch] = []
     var launchedTo: [String] = []
+    /// Ob sich der gestartete pi meldet; false: er bleibt stumm.
+    var launchAnnounces = true
+    var renames: [String] = []
     /// Weitere Requests, die die Session annimmt.
     var extraRequests: [String] = []
     /// Was ListCommands liefert: Name und Herkunft (1 Extension, 2 Prompt, 3 Skill).
@@ -324,6 +327,7 @@ final class FakeRelay: WebSocketConnector, @unchecked Sendable {
                 var acc = Pirc_V1alpha1_Accepted()
                 acc.requestID = l.requestID
                 reply(.accepted(acc))
+                guard launchAnnounces else { break }
                 // Der neue pi meldet sich mit der request_id als launch_id.
                 var a = Pirc_V1alpha1_SessionAnnouncement()
                 a.cwd = l.cwd
@@ -355,6 +359,7 @@ final class FakeRelay: WebSocketConnector, @unchecked Sendable {
                 }
                 reply(.pastSessions(past))
             case .rename(let rn):
+                renames.append(rn.name)
                 var acc = Pirc_V1alpha1_Accepted()
                 acc.requestID = rn.requestID
                 reply(.accepted(acc))
