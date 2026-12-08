@@ -26,7 +26,8 @@ import UIKit
         return size
     }
 
-    static let samples: [String] = [
+    /// nonisolated: `@Test(arguments:)` liest die Liste außerhalb des MainActor.
+    nonisolated static let samples: [String] = [
         "",
         "Nur ein Absatz mit **fett**, *kursiv*, `code` und [Link](https://example.com).",
         "# Titel\n## Unter\n### Klein\n\nText",

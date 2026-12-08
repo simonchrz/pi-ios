@@ -72,6 +72,10 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: de.simonchrz.pi-ios.tests
         GENERATE_INFOPLIST_FILE: YES
+        # xcodegen leitet den Host aus dem Target-Namen ab (PiApp.app); das
+        # Produkt heißt aber pi.app.
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/pi.app/pi
+        BUNDLE_LOADER: $(TEST_HOST)
   ShareExtension:
     type: app-extension
     platform: iOS
