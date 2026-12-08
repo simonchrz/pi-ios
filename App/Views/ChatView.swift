@@ -87,9 +87,14 @@ struct ChatView: View {
             // wachsender Inhalt allein schiebt das Ende kurz aus dem Bild.
             if scrolling { following = bottom }
         }
-        .onScrollPhaseChange { _, phase in
+        .onScrollPhaseChange { old, phase in
             scrolling = phase != .idle && phase != .animating
-            if phase == .idle { following = atBottom }
+            // Nur ein Scrollen, das Simon selbst beendet, entscheidet übers
+            // Folgen. Endet ein programmatisches scrollTo (.animating) kurz
+            // vor dem Ende, weil die LazyVStack ihre Zeilen erst danach misst,
+            // darf das das Folgen nicht abschalten: sonst zieht nichts mehr
+            // nach, und die letzte Nachricht bleibt unter dem Eingabefeld.
+            if phase == .idle, old != .animating { following = atBottom }
         }
         .onScrollGeometryChange(for: CGSize.self) { geo in
             CGSize(width: geo.containerSize.height, height: geo.contentSize.height)
@@ -120,9 +125,13 @@ struct ChatView: View {
             guard first || following else { return }
             position.scrollTo(edge: .bottom)
             Task {
-                try? await Task.sleep(for: .milliseconds(150))
-                guard following else { return }
-                position.scrollTo(edge: .bottom)
+                // Lange Verläufe misst die LazyVStack in mehreren Runs nach;
+                // zwei Nachzüge fangen auch späte Höhenänderungen ab.
+                for delay in [150, 400] {
+                    try? await Task.sleep(for: .milliseconds(delay))
+                    guard following, !scrolling else { return }
+                    position.scrollTo(edge: .bottom)
+                }
             }
         }
         .onChange(of: session.chat.items.last?.id) { _, _ in
