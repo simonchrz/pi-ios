@@ -28,25 +28,40 @@ public enum MarkdownBlock: Equatable, Sendable {
         var offset = 0
         var safe = (utf8: 0, count: 0)
 
-        /// Gesammelte Zeilen auswerten: Zwei oder mehr mit Trenner sind eine
-        /// Tabelle, sonst gehöten sie zum Absatz.
+        func flushParagraph() {
+            let joined = para.joined(separator: "\n").trimmingCharacters(in: .newlines)
+            if !joined.isEmpty { out.append(.paragraph(joined)) }
+            para = []
+        }
+
+        /// Gesammelte Zeilen mit senkrechtem Strich auswerten: Ab einer Zeile,
+        /// auf die ein Trenner folgt, ist es eine Tabelle; was davor steht und
+        /// alles ohne Trenner gehört zum Absatz. Der Absatz kommt vor der
+        /// Tabelle heraus, damit ein Einleitungssatz ohne Leerzeile über ihr
+        /// stehen bleibt.
         func resolveTable() {
             guard !tableBuf.isEmpty else { return }
-            if tableBuf.count >= 2, isTableSeparator(tableBuf[1]) {
-                let header = tableCells(tableBuf[0])
-                let rows = tableBuf.dropFirst(2).map(tableCells)
-                out.append(.table(header: header, rows: rows))
-            } else {
+            defer { tableBuf = [] }
+            guard let sep = tableBuf.indices.dropFirst().first(where: { isTableSeparator(tableBuf[$0]) }) else {
                 para.append(contentsOf: tableBuf)
+                return
             }
-            tableBuf = []
+            para.append(contentsOf: tableBuf[..<(sep - 1)])
+            flushParagraph()
+            let header = tableCells(tableBuf[sep - 1])
+            // Wie in GFM: Die Kopfzeile bestimmt die Spaltenzahl; fehlende
+            // Zellen bleiben leer, überzählige fallen weg.
+            let rows = tableBuf[(sep + 1)...].map { line in
+                let cells = tableCells(line)
+                return Array(cells.prefix(header.count))
+                    + Array(repeating: "", count: max(0, header.count - cells.count))
+            }
+            out.append(.table(header: header, rows: rows))
         }
 
         func flush() {
             resolveTable()
-            let joined = para.joined(separator: "\n").trimmingCharacters(in: .newlines)
-            if !joined.isEmpty { out.append(.paragraph(joined)) }
-            para = []
+            flushParagraph()
         }
 
         for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
@@ -63,12 +78,10 @@ public enum MarkdownBlock: Equatable, Sendable {
                 continue
             }
             if trimmed.hasPrefix("```") {
-                resolveTable()
                 flush()
                 language = String(trimmed.dropFirst(3)).trimmingCharacters(in: .whitespaces)
                 code = []
             } else if let level = headingLevel(trimmed) {
-                resolveTable()
                 flush()
                 out.append(.heading(level: level, text: String(trimmed.dropFirst(level)).trimmingCharacters(in: .whitespaces)))
             } else if trimmed.isEmpty {
@@ -98,12 +111,45 @@ public enum MarkdownBlock: Equatable, Sendable {
         return Set(line).isSubset(of: Set("-:| "))
     }
 
+    /// Die Zellen einer Zeile. Ein Strich in `Code` oder als `\\|` trennt
+    /// keine Zellen: Modelle schreiben so Shell-Pipes in Tabellen. Bleibt
+    /// ein Backtick offen (etwa beim Streaming), zählen alle Striche.
     private static func tableCells(_ line: Substring) -> [String] {
-        var t = line.trimmingCharacters(in: .whitespaces)
-        if t.hasPrefix("|") { t = String(t.dropFirst()) }
-        if t.hasSuffix("|") { t = String(t.dropLast()) }
-        return t.split(separator: "|", omittingEmptySubsequences: false)
-            .map { $0.trimmingCharacters(in: .whitespaces) }
+        var t = Substring(line.trimmingCharacters(in: .whitespaces))
+        if t.hasPrefix("|") { t = t.dropFirst() }
+        if t.hasSuffix("|"), !t.hasSuffix("\\|") { t = t.dropLast() }
+        return splitCells(t, protectingCode: true) ?? splitCells(t, protectingCode: false) ?? []
+    }
+
+    /// nil, wenn `protectingCode` gilt und ein Backtick offen bleibt.
+    private static func splitCells(_ t: Substring, protectingCode: Bool) -> [String]? {
+        var cells: [String] = []
+        var cell = ""
+        var inCode = false
+        var escaped = false
+        for ch in t {
+            if escaped {
+                // `\|` wird zum Strich; andere Escapes bleiben für die
+                // Inline-Formatierung stehen.
+                if ch != "|" { cell.append("\\") }
+                cell.append(ch)
+                escaped = false
+            } else if ch == "\\" {
+                escaped = true
+            } else if ch == "`", protectingCode {
+                inCode.toggle()
+                cell.append(ch)
+            } else if ch == "|", !inCode {
+                cells.append(cell)
+                cell = ""
+            } else {
+                cell.append(ch)
+            }
+        }
+        if inCode { return nil }
+        if escaped { cell.append("\\") }
+        cells.append(cell)
+        return cells.map { $0.trimmingCharacters(in: .whitespaces) }
     }
 }
 

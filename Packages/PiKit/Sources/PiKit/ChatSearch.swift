@@ -1,7 +1,7 @@
 import Foundation
 
 /// Suche im Verlauf: findet Einträge, deren sichtbarer Text den Query
-/// enthält (Groß-/Kleinschreibung egal), mit einem Knapper um den ersten
+/// enthält (Groß-/Kleinschreibung und Akzente egal), mit einem Knapper um den ersten
 /// Treffer. Die Chat-Suche zeigt die Treffer als Liste; ein Tipp springt
 /// in den Verlauf.
 public enum ChatSearch {
@@ -45,7 +45,7 @@ public enum ChatSearch {
         var out: [Hit] = []
         for item in items {
             let text = Self.text(of: item)
-            guard let range = text.range(of: needle, options: .caseInsensitive) else { continue }
+            guard let range = text.range(of: needle, options: [.caseInsensitive, .diacriticInsensitive]) else { continue }
             out.append(Hit(itemID: item.id, snippet: Self.snippet(around: range, in: text)))
         }
         return out

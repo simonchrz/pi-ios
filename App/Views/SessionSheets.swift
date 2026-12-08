@@ -286,28 +286,36 @@ struct StatsView: View {
 }
 
 /// Suche im Verlauf dieser Session: Treffer als Knapper, ein Tipp springt
-/// in den Chat.
+/// in den Chat. Gesucht wird kurz nach dem Tippen und abseits des
+/// Hauptthreads: Lange Tool-Ausgaben sollen das Tippen nicht bremsen.
 struct ChatSearchSheet: View {
     let items: [ChatItem]
     let onJump: (String) -> Void
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
+    @State private var hits: [ChatSearch.Hit] = []
+    /// Der Begriff, zu dem `hits` gehört.
+    @State private var searched = ""
 
-    private var hits: [ChatSearch.Hit] {
-        ChatSearch.hits(query: query, in: items)
+    private var needle: String {
+        query.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     var body: some View {
         NavigationStack {
             List {
-                if query.trimmingCharacters(in: .whitespaces).isEmpty {
+                if needle.isEmpty {
                     Text("Suchbegriff eingeben — gesucht wird in Nachrichten, Befehlen und Ergebnissen.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 } else if hits.isEmpty {
-                    Text("Nichts gefunden.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+                    if searched == needle {
+                        Text("Nichts gefunden.")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        ProgressView().frame(maxWidth: .infinity)
+                    }
                 } else {
                     ForEach(hits) { hit in
                         Button {
@@ -324,11 +332,31 @@ struct ChatSearchSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic),
                         prompt: "Im Verlauf suchen")
+            .task(id: needle) { await search(needle) }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Schließen") { dismiss() }
                 }
             }
         }
+    }
+
+    /// Sucht nach einer kurzen Pause; ein neuer Tastendruck bricht ab.
+    /// Bis neue Treffer da sind, bleiben die alten stehen.
+    private func search(_ needle: String) async {
+        guard !needle.isEmpty else {
+            hits = []
+            searched = ""
+            return
+        }
+        try? await Task.sleep(for: .milliseconds(150))
+        guard !Task.isCancelled else { return }
+        let items = self.items
+        let found = await Task.detached(priority: .userInitiated) {
+            ChatSearch.hits(query: needle, in: items)
+        }.value
+        guard !Task.isCancelled else { return }
+        hits = found
+        searched = needle
     }
 }

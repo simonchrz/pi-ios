@@ -16,6 +16,12 @@ import Testing
         #expect(hits.map(\.itemID) == ["a"])
     }
 
+    @Test func akzenteSindEgal() {
+        let items = [item("a", .user(text: "Übersicht der Änderungen", images: [], attachments: [], requestID: nil))]
+        #expect(ChatSearch.hits(query: "ubersicht", in: items).map(\.itemID) == ["a"])
+        #expect(ChatSearch.hits(query: "änder", in: items).map(\.itemID) == ["a"])
+    }
+
     @Test func knapperUmDenTrefferMitAuslassungen() {
         let lang = String(repeating: "x", count: 100)
         let items = [item("a", .assistant(blocks: [ContentBlock(kind: .text, text: lang + "TREFFER" + lang)], streaming: false, stop: nil, error: nil, model: nil, usage: nil))]

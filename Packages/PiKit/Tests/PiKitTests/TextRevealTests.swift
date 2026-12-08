@@ -165,6 +165,45 @@ import Testing
         #expect(blocks == [.paragraph("| Variante | Aufwand |")])
     }
 
+    @Test func tableRightAfterTextKeepsOrder() {
+        // Modelle schreiben den Einleitungssatz oft ohne Leerzeile davor.
+        let text = "Hier die Übersicht:\n| A | B |\n|---|---|\n| 1 | 2 |\nDanach."
+        #expect(MarkdownBlock.parse(text) == [
+            .paragraph("Hier die Übersicht:"),
+            .table(header: ["A", "B"], rows: [["1", "2"]]),
+            .paragraph("Danach."),
+        ])
+    }
+
+    @Test func textLineWithPipeBeforeTableStaysParagraph() {
+        let text = "Entweder A | B:\n| A | B |\n|---|---|\n| 1 | 2 |"
+        #expect(MarkdownBlock.parse(text) == [
+            .paragraph("Entweder A | B:"),
+            .table(header: ["A", "B"], rows: [["1", "2"]]),
+        ])
+    }
+
+    @Test func tableRowsFollowHeaderColumnCount() {
+        let text = "| A | B |\n|---|---|\n| 1 |\n| 1 | 2 | 3 |"
+        #expect(MarkdownBlock.parse(text) == [
+            .table(header: ["A", "B"], rows: [["1", ""], ["1", "2"]]),
+        ])
+    }
+
+    @Test func pipesInCodeOrEscapedDoNotSplitCells() {
+        let text = "| Befehl | Zweck |\n|---|---|\n| `ls | grep x` | filtern |\n| a \\| b | oder |"
+        #expect(MarkdownBlock.parse(text) == [
+            .table(header: ["Befehl", "Zweck"], rows: [["`ls | grep x`", "filtern"], ["a | b", "oder"]]),
+        ])
+    }
+
+    @Test func unclosedBacktickInCellSplitsAllPipes() {
+        let text = "| A | B |\n|---|---|\n| `ls | grep"
+        #expect(MarkdownBlock.parse(text) == [
+            .table(header: ["A", "B"], rows: [["`ls", "grep"]]),
+        ])
+    }
+
     @Test func growingTextOnlyChangesLastBlock() {
         let full = "## A\n\nEins zwei.\n\nDrei vier fünf sechs."
         var previous = MarkdownBlock.parse("")
@@ -185,6 +224,7 @@ import Testing
         "# Titel\n\nErster **Absatz**\nzweite Zeile\n\n```swift\nlet x = 1\n\nlet y = 2\n```\nDanach\n\n### Ende",
         "Text\n```py\nprint(1)\n# kein Titel\n```\n\n- a\n- b\n\n```\noffen",
         "Ümläute 🚀\n\n\n\n#Kein Titel\n# Titel\nAbsatz\r\nmit CRLF\n\nEnde",
+        "Übersicht:\n| A | `x | y` |\n|---|:-:|\n| 1 | 2 |\nDanach\n\n| C |\n|-|\n| 3 |",
     ]
 
     @Test func incrementalParserMatchesFullParseWhileGrowing() {

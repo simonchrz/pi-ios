@@ -37,7 +37,7 @@ struct ChatView: View {
     static let questionMaxHeight: CGFloat = 340
     /// Suchsheet und Sprungziel für den Highlight-Rahmen.
     @State private var showSearch = false
-    @State private var jumpID: String?
+    @State private var jumpTarget: JumpTarget?
     @FocusState private var focus: ChatFocus?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -47,8 +47,8 @@ struct ChatView: View {
         if let session {
             ScrollViewReader { proxy in
                 content(session)
-                    .onChange(of: jumpID) { _, id in
-                        jump(to: id, proxy: proxy)
+                    .onChange(of: jumpTarget) { _, target in
+                        if let target { jump(to: target, proxy: proxy) }
                     }
             }
         } else {
@@ -66,7 +66,7 @@ struct ChatView: View {
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity)
                 }
-                ForEach(rows(of: session.chat.items, working: info.working)) { row in
+                ForEach(ChatRow.rows(of: session.chat.items, working: info.working)) { row in
                     Group {
                         switch row {
                         case .item(let item):
@@ -77,11 +77,14 @@ struct ChatView: View {
                                 ChatItemView(item: item).equatable()
                             }
                         case .toolGroup(let items):
-                            ToolGroupView(items: items)
+                            // Liegt der Suchtreffer in der Gruppe, klappt sie auf.
+                            ToolGroupView(items: items, reveal: jumpTarget.map { target in
+                                target.rowID == row.id && items.contains { $0.id == target.itemID }
+                            } ?? false)
                         }
                     }
                     .background {
-                        if jumpID == row.id {
+                        if jumpTarget?.rowID == row.id {
                             Color.yellow.opacity(0.15)
                         }
                     }
@@ -224,6 +227,8 @@ struct ChatView: View {
                         }
                     }
                     .frame(height: min(questionsHeight, Self.questionMaxHeight))
+                    // Neue Fragen später starten nicht mit der alten Höhe.
+                    .onDisappear { questionsHeight = 0 }
                 }
                 Composer(sessionID: sessionID, working: info.working, onError: { error = $0 },
                          acceptsImages: session.acceptsImages, focus: $focus, text: $draft, prefill: $prefill,
@@ -248,6 +253,8 @@ struct ChatView: View {
                         .background(.regularMaterial, in: .circle)
                         .shadow(color: .black.opacity(0.15), radius: 3, y: 1)
                 }
+                .accessibilityLabel("Zum Ende")
+                .accessibilityHidden(atBottom)
                 .padding(.trailing, 16)
                 .offset(y: -52)
                 .opacity(atBottom ? 0 : 1)
@@ -270,6 +277,7 @@ struct ChatView: View {
                 } label: {
                     Image(systemName: "magnifyingglass")
                 }
+                .accessibilityLabel("Im Verlauf suchen")
             }
             ToolbarItem(placement: .topBarTrailing) { actions(info) }
         }
@@ -292,7 +300,8 @@ struct ChatView: View {
         .sheet(isPresented: $showSearch) {
             ChatSearchSheet(items: session.chat.items) { itemID in
                 showSearch = false
-                jumpID = rowID(for: itemID, working: session.info.working) ?? itemID
+                jumpTarget = JumpTarget(itemID: itemID,
+                                        rowID: ChatRow.rowID(for: itemID, in: session.chat.items, working: session.info.working) ?? itemID)
             }
         }
         .sheet(item: $sheet) { which in
@@ -385,34 +394,36 @@ struct ChatView: View {
         }
     }
 
-    /// Sprung zu einem Suchtreffer; der Highlight-Rahmen verfärbt sich
-    /// nach zwei Sekunden zurück.
-    private func jump(to id: String?, proxy: ScrollViewProxy) {
-        guard let id else { return }
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) {
-            proxy.scrollTo(id, anchor: .center)
-        }
-        Task { @MainActor in
-            try? await Task.sleep(for: .seconds(2))
-            if jumpID == id { jumpID = nil }
-        }
+    /// Ein Sprung aus der Suche. Die Marke macht jeden Sprung neu, auch
+    /// wenn derselbe Treffer zweimal hintereinander getippt wird.
+    private struct JumpTarget: Equatable {
+        let itemID: String
+        let rowID: String
+        let nonce = UUID()
     }
 
-    /// Die Zeilen-ID, in der der Eintrag steckt — Gruppen zählen als ihre
-    /// Anfangszeile.
-    private func rowID(for itemID: String, working: Bool) -> String? {
-        guard let session else { return nil }
-        for row in rows(of: session.chat.items, working: working) {
-            switch row {
-            case .item(let item) where item.id == itemID:
-                return row.id
-            case .toolGroup(let group) where group.contains(where: { $0.id == itemID }):
-                return row.id
-            default:
-                continue
-            }
+    /// Sprung zu einem Suchtreffer; der Highlight-Rahmen verfärbt sich
+    /// nach zwei Sekunden zurück.
+    private func jump(to target: JumpTarget, proxy: ScrollViewProxy) {
+        // Wer springt, liest dort: nicht mehr ans Ende folgen, sonst zieht
+        // die nächste Höhenänderung (Streaming, Nachmessen) zurück nach unten.
+        following = false
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) {
+            proxy.scrollTo(target.rowID, anchor: .center)
         }
-        return nil
+        Task { @MainActor in
+            if target.itemID != target.rowID {
+                // Treffer in einer Tool-Gruppe: Sie klappt erst auf, wenn ihre
+                // Zeile steht; danach zum Eintrag selbst.
+                try? await Task.sleep(for: .milliseconds(350))
+                guard jumpTarget == target else { return }
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) {
+                    proxy.scrollTo(target.itemID, anchor: .center)
+                }
+            }
+            try? await Task.sleep(for: .seconds(2))
+            if jumpTarget == target { jumpTarget = nil }
+        }
     }
 
     private func headerLine(_ info: SessionInfo) -> String {
@@ -433,87 +444,6 @@ struct ChatView: View {
 
     /// Zeilen des Chats: aufeinanderfolgende Tool-Aufrufe einer zusammenhängenden
     /// Arbeit werden zu einer Gruppe, sonst steht jeder Eintrag allein.
-    private enum Row: Identifiable {
-        case item(ChatItem)
-        case toolGroup([ChatItem])
-
-        var id: String {
-            switch self {
-            case .item(let item): item.id
-            case .toolGroup(let items): "group-\(items.first?.id ?? "")"
-            }
-        }
-    }
-
-    private func rows(of items: [ChatItem], working: Bool) -> [Row] {
-        var out: [Row] = []
-        var group: [ChatItem] = []
-        /// Löst die Gruppe auf. Läuft die Arbeit noch, bleibt der gerade
-        /// laufende Aufruf als eigene Zeile sichtbar.
-        func flush() {
-            var tools = group
-            let calls = tools.reduce(0) { n, item in
-                if case .tool = item.content { n + 1 } else { n }
-            }
-            if working, let last = tools.last,
-               case .tool(_, _, _, let outcome) = last.content, outcome == nil {
-                if calls >= 3 { out.append(.toolGroup(Array(tools.dropLast()))) }
-                out.append(.item(tools.removeLast()))
-            }
-            if !tools.isEmpty {
-                if calls >= 2 { out.append(.toolGroup(tools)) }
-                else { for item in tools { out.append(.item(item)) } }
-            }
-            group = []
-        }
-        for (index, item) in items.enumerated() {
-            switch item.content {
-            case .tool:
-                group.append(item)
-            case .assistant(let blocks, _, _, _, _, _) where isThinkingOnly(blocks):
-                // Zwischen zwei Tools stört der Gedanke nichts.
-                group.append(item)
-            case .assistant:
-                // Erzähltext („Ich schaue mir das an…“) gehört in die
-                // laufende Gruppe, sobald weiter Tool-Aufrufe folgen.
-                // Sonst steht er allein und beendet die Arbeit.
-                if !group.isEmpty, hasToolAhead(items, after: index) {
-                    group.append(item)
-                } else {
-                    flush()
-                    out.append(.item(item))
-                }
-            case .user:
-                flush()
-                out.append(.item(item))
-            default:
-                flush()
-                out.append(.item(item))
-            }
-        }
-        flush()
-        return out
-    }
-
-    /// Ob hinter `index` noch ein Tool-Aufruf folgt (Gedanken zählen nicht).
-    private func hasToolAhead(_ items: [ChatItem], after index: Int) -> Bool {
-        for item in items.dropFirst(index + 1) {
-            switch item.content {
-            case .tool:
-                return true
-            case .assistant(let blocks, _, _, _, _, _) where isThinkingOnly(blocks):
-                continue
-            default:
-                return false
-            }
-        }
-        return false
-    }
-
-    /// Ob ein Assistenz-Eintrag nur Gedankensblöcke (kein Antworttext) trägt.
-    private func isThinkingOnly(_ blocks: [ContentBlock]) -> Bool {
-        !blocks.isEmpty && blocks.allSatisfy { $0.kind == .thinking }
-    }
 
     private func run(_ success: String? = nil, _ action: @escaping () async throws -> Void) {
         Task {

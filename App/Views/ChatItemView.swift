@@ -169,6 +169,8 @@ struct ThinkingView: View {
 /// Zeile („12 Befehle ausgeführt“), ausklappbar wie in der Claude-App.
 struct ToolGroupView: View {
     let items: [ChatItem]
+    /// Ein Suchtreffer liegt in der Gruppe: aufklappen.
+    var reveal = false
     @State private var expanded = false
 
     private var toolCount: Int {
@@ -194,7 +196,8 @@ struct ToolGroupView: View {
         DisclosureGroup(isExpanded: $expanded) {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(items) { item in
-                    ChatItemView(item: item).equatable()
+                    // Sprungziel der Suche innerhalb der Gruppe.
+                    ChatItemView(item: item).equatable().id(item.id)
                 }
             }
         } label: {
@@ -227,6 +230,9 @@ struct ToolGroupView: View {
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
         .background(.quaternary.opacity(0.35), in: .rect(cornerRadius: 8))
+        .onChange(of: reveal, initial: true) { _, reveal in
+            if reveal { expanded = true }
+        }
     }
 
     /// Die Dauer der Gruppe: längste Einzelaufruf, wenn alle fertig sind.

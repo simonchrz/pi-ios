@@ -108,57 +108,32 @@ private extension MarkdownBlock {
 struct TableView: View {
     let header: [String]
     let rows: [[String]]
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
-    private var columnCount: Int {
-        max(header.count, rows.map(\.count).max() ?? 0)
-    }
-
-    /// Die Breite je Spalte: längste Zelle, mit der Schrift ihrer Zeile
-    /// gemessen (Kopfzeile fett), plus Zellen-Polster und Luft.
-    private var widths: [CGFloat] {
-        (0..<columnCount).map { c in
-            var widest: CGFloat = 0
-            let headerSize = (plain(header[c]) as NSString).size(withAttributes: [.font: Self.headerFont])
-            widest = ceil(headerSize.width)
-            for row in rows where c < row.count {
-                let size = (plain(row[c]) as NSString).size(withAttributes: [.font: Self.captionFont])
-                widest = max(widest, ceil(size.width))
-            }
-            return widest + 24
-        }
-    }
-
-    private static let captionFont = UIFont.preferredFont(forTextStyle: .caption1)
-
-    private static let headerFont: UIFont = {
-        let base = UIFont.preferredFont(forTextStyle: .caption1)
-        guard let traits = base.fontDescriptor.withSymbolicTraits(.traitBold) else { return base }
-        return UIFont(descriptor: traits, size: 0)
-    }()
-
-    /// Der Zelltext ohne Markdown-Zeichen, für die Breite.
-    private func plain(_ text: String) -> String {
-        text.replacingOccurrences(of: "**", with: "")
-            .replacingOccurrences(of: "`", with: "")
-            .replacingOccurrences(of: "*", with: "")
-    }
+    /// Zellen-Polster (2 × 8) plus etwas Luft gegen Rundungen.
+    private static let cellSlack: CGFloat = 24
 
     var body: some View {
+        // Der Parser gleicht die Zeilen an die Kopfzeile an; fehlende Zellen
+        // werden hier trotzdem leer gefüllt, damit nie ein Index fehlt.
+        let columnCount = max(header.count, rows.map(\.count).max() ?? 0)
+        let head = Self.cells(header, count: columnCount)
+        let bodyRows = rows.map { Self.cells($0, count: columnCount) }
+        let columns = widths(head: head, body: bodyRows, count: columnCount)
         ScrollView(.horizontal, showsIndicators: false) {
-            let columns = widths
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 0) {
-                    ForEach(Array(header.enumerated()), id: \.offset) { i, cell in
-                        cellView(cell, width: columns[i], bold: true)
+                    ForEach(0..<columnCount, id: \.self) { c in
+                        cellView(head[c], width: columns[c], bold: true)
                     }
                 }
                 .overlay(alignment: .bottom) {
                     Rectangle().frame(height: 1).foregroundStyle(.quaternary)
                 }
-                ForEach(Array(rows.enumerated()), id: \.offset) { i, row in
+                ForEach(bodyRows.indices, id: \.self) { i in
                     HStack(spacing: 0) {
-                        ForEach(Array(row.enumerated()), id: \.offset) { c, cell in
-                            cellView(cell, width: columns[c], bold: false)
+                        ForEach(0..<columnCount, id: \.self) { c in
+                            cellView(bodyRows[i][c], width: columns[c], bold: false)
                         }
                     }
                     .background(i % 2 == 1 ? Color.secondary.opacity(0.12) : .clear)
@@ -172,9 +147,45 @@ struct TableView: View {
         }
     }
 
+    /// Die Zellen einer Zeile mit Inline-Formatierung, auf `count` aufgefüllt.
+    /// Ohne den Cache der Absätze: Tabellen würden ihn sonst leerräumen.
+    private static func cells(_ row: [String], count: Int) -> [AttributedString] {
+        (0..<count).map { c in MarkdownBlockView.inline(c < row.count ? row[c] : "") }
+    }
+
+    /// Die Breite je Spalte: breiteste Zelle, Lauf für Lauf mit der Schrift
+    /// gemessen, in der sie erscheint (fett, Code in Monospace, Links nur
+    /// mit ihrem Text), in der aktuellen Textgröße.
+    private func widths(head: [AttributedString], body: [[AttributedString]], count: Int) -> [CGFloat] {
+        let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(dynamicTypeSize))
+        let base = UIFont.preferredFont(forTextStyle: .caption1, compatibleWith: traits)
+        return (0..<count).map { c in
+            var widest = Self.width(of: head[c], base: base, bold: true)
+            for row in body { widest = max(widest, Self.width(of: row[c], base: base, bold: false)) }
+            return ceil(widest) + Self.cellSlack
+        }
+    }
+
+    private static func width(of text: AttributedString, base: UIFont, bold: Bool) -> CGFloat {
+        text.runs.reduce(0) { sum, run in
+            let intent = run.inlinePresentationIntent ?? []
+            let strong = bold || intent.contains(.stronglyEmphasized)
+            let font: UIFont
+            if intent.contains(.code) {
+                font = .monospacedSystemFont(ofSize: base.pointSize, weight: strong ? .bold : .regular)
+            } else if strong, let descriptor = base.fontDescriptor.withSymbolicTraits(.traitBold) {
+                font = UIFont(descriptor: descriptor, size: 0)
+            } else {
+                font = base
+            }
+            let string = String(text[run.range].characters) as NSString
+            return sum + string.size(withAttributes: [.font: font]).width
+        }
+    }
+
     /// Eine Zelle: Inline-Formatierung wie im Chat, feste Spaltenbreite.
-    private func cellView(_ text: String, width: CGFloat, bold: Bool) -> some View {
-        Text(MarkdownBlockView.cachedInline(text))
+    private func cellView(_ text: AttributedString, width: CGFloat, bold: Bool) -> some View {
+        Text(text)
             .font(bold ? .caption.bold() : .caption)
             .padding(.vertical, 6)
             .padding(.horizontal, 8)
