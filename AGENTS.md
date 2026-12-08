@@ -10,6 +10,7 @@ Ed25519-Schlüssel aus der Keychain. Fürs Heimnetz, kein E2E.
 make            # xcodegen → PiApp.xcodeproj aus project.yml
 make proto      # Swift-Proto-Typen neu erzeugen (nach Änderungen in Proto/)
 make test       # Tests des Kerns (Packages/PiKit, Swift Testing)
+make apptest    # Render-Tests der App-Views im Simulator (AppTests)
 make open       # Projekt in Xcode öffnen
 make run        # Auf dem iPhone bauen (Team aus Makefile) und installieren
 ```
@@ -22,6 +23,7 @@ Voraussetzungen: Xcode 27.3, iOS 18+. Für `make proto` zusätzlich
 | Pfad | Inhalt |
 |---|---|
 | `App` | SwiftUI-App, Views |
+| `AppTests` | Render-Tests der Views (Markdown, Tabellen) mit der App als Host. |
 | `Packages/PiKit` | Protokoll-Kern ohne UI: Verbindung, Login, Sessions, Chat-Modell, Requests, Fragebogen, Relay-Verwaltung. Hat Tests. |
 | `Packages/PiKit/Sources/PiProto/Generated` | **Generiert** aus `Proto/` — nie von Hand ändern, stattdessen `make proto`. |
 | `Proto` | Protokoll-Definitionen aus `pirc-dev/pirc` (Tag `v0.5.1`, MIT) — upstream spiegeln, nicht frei ändern. |
@@ -51,6 +53,10 @@ große eingefügte Texte werden zugeklappt dargestellt.
 - Netzwechsel (`NetworkMonitor`, `NetworkGate`): zurück im WLAN sofort
   verbinden; liegt das Relay im Heimnetz, ruhen ohne WLAN die Versuche.
 - „Ältere Nachrichten laden“ holt den Verlauf bis `Chat.limit`.
+- Kontext: Balken mit Prozent im Chat-Kopf; ab 80 % ein Hinweis über dem
+  Eingabefeld mit „Kompaktieren“ und „Später“ (`ContextLevel`, `ContextHint`).
+- Kurzbefehle am App-Icon: die drei obersten Sessions der Liste und „Neuer
+  Agent“ (`QuickAction`, `QuickActionRouter`; Scene-Delegate nur dafür).
 - Teilen-Erweiterung (`ShareExtension/`): Text, Links, Bilder und Dateien
   aus anderen Apps landen als Entwurf in einer Session. Übergabe über die
   App Group `group.de.simonchrz.pi-ios` (`ShareInbox`); die App holt beim
@@ -89,11 +95,12 @@ große eingefügte Texte werden zugeklappt dargestellt.
   `Config/Signing.local.xcconfig` (eingebunden über `Config/Signing.xcconfig`),
   damit auch Xcode selbst signiert. Team nie in Xcodes Signing-Reiter setzen:
   das landet in der pbxproj und damit im öffentlichen Repo.
-- `make test`/`make run` nehmen Xcode-beta (27.3), wenn es installiert ist;
+- `make test`/`make run` nehmen ein Xcode-beta, wenn es installiert ist;
   `xcode-select` nicht umstellen.
-- Tests: `make test`; vor jedem Commit mindestens einmal. CI
-  (`.github/workflows/ci.yml`) läuft die PiKit-Tests und baut die App für
-  den Simulator, mit dem neuesten Xcode des Runners.
+- Tests: `make test`, bei Änderungen an Views auch `make apptest`; vor
+  jedem Commit mindestens einmal. CI (`.github/workflows/ci.yml`) läuft die
+  PiKit-Tests, baut die App für den Simulator und läuft die Render-Tests,
+  mit dem neuesten Xcode des Runners.
 - Neue Frames erst gegen `Proto/` prüfen, dann `make proto`; der Relay
   antwortet auf unbekannte Frames mit `internal`.
 

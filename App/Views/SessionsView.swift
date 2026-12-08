@@ -9,6 +9,7 @@ struct SessionsView: View {
     @Environment(ReadMarks.self) private var marks
     @Environment(DraftStore.self) private var drafts
     @Environment(\.scenePhase) private var scenePhase
+    private let quickActions = QuickActionRouter.shared
     /// Was aus der Teilen-Erweiterung nicht mehr in den Entwurf passte.
     @State private var importNote: String?
     @State private var selection: String?
@@ -121,7 +122,19 @@ struct SessionsView: View {
             // Ist die geöffnete Session weg, zurück zur Liste.
             if let selection, !ids.contains(selection) { self.selection = nil }
             openPending()
+            openQuickAction()
         }
+        // Kurzbefehle am App-Icon: nur mit Verbindung neu setzen, sonst
+        // blieben ohne Relay keine übrig; die alten gelten bis dahin weiter.
+        .onChange(of: quickActionList, initial: true) { _, actions in
+            guard client.state.isReady else { return }
+            quickActions.publish(actions)
+        }
+        .onChange(of: client.state.isReady) { _, ready in
+            if ready { quickActions.publish(quickActionList) }
+        }
+        .onChange(of: quickActions.pending, initial: true) { _, _ in openQuickAction() }
+        .onChange(of: client.agentHosts.contains(where: \.canLaunch)) { _, _ in openQuickAction() }
         // Eine angetippte Mitteilung öffnet ihre Session, sobald sie bekannt ist.
         .onChange(of: router.pendingSession, initial: true) { _, _ in openPending() }
         // Geteiltes aus anderen Apps in die Entwürfe holen und die Session öffnen.
@@ -177,6 +190,27 @@ struct SessionsView: View {
         if dropped > 0 {
             importNote = dropped == 1 ? "Ein Bild oder eine Datei passte nicht mehr in den Entwurf."
                                       : "\(dropped) Bilder oder Dateien passten nicht mehr in den Entwurf."
+        }
+    }
+
+    private var quickActionList: [QuickAction] {
+        QuickAction.list(sessions: sharedSessions, canLaunch: client.agentHosts.contains(where: \.canLaunch))
+    }
+
+    /// Führt einen angetippten Kurzbefehl aus, sobald das geht: Eine Session
+    /// geht den Weg einer Mitteilung (`pendingSession`), der neue Agent
+    /// wartet auf einen Rechner, der ihn starten kann.
+    private func openQuickAction() {
+        switch quickActions.pending {
+        case .session(let id):
+            quickActions.pending = nil
+            router.pendingSession = id
+        case .newAgent:
+            guard client.agentHosts.contains(where: \.canLaunch) else { return }
+            quickActions.pending = nil
+            showNewAgent = true
+        case nil:
+            break
         }
     }
 

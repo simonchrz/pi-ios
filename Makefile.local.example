@@ -5,3 +5,5 @@ IPHONE = 00000000-0000000000000000
 TEAM = XXXXXXXXXX
 # Optional, sonst Xcode-beta wenn vorhanden, sonst xcode-select:
 # DEVELOPER_DIR = /Applications/Xcode.app/Contents/Developer
+# Optional, für make apptest (UDID aus xcrun simctl list devices):
+# SIMULATOR = 00000000-0000-0000-0000-000000000000

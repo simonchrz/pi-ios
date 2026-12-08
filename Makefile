@@ -1,4 +1,4 @@
-.PHONY: all proto generate open test clean run signing
+.PHONY: all proto generate open test apptest clean run signing
 
 # Gerät und Signing-Team stehen nicht im Repo, sondern in der ignorierten
 # Makefile.local (Vorlage: Makefile.local.example).
@@ -40,6 +40,13 @@ open:
 # Tests des Kerns (Packages/PiKit)
 test:
 	cd Packages/PiKit && swift test
+
+# Render-Tests der App (AppTests) im Simulator. SIMULATOR (UDID) in
+# Makefile.local wählt ein Gerät, sonst das erste verfügbare iPhone.
+apptest:
+	@sim="$(SIMULATOR)"; test -n "$$sim" || sim=$$(xcrun simctl list devices available -j \
+	  | python3 -c 'import json, sys; d = json.load(sys.stdin)["devices"]; print(next(x["udid"] for r in d.values() for x in r if x["name"].startswith("iPhone")))'); \
+	xcodebuild test -project PiApp.xcodeproj -scheme PiApp -destination "id=$$sim" -only-testing:PiAppTests
 
 # Auf dem iPhone bauen und installieren. Der Pfad der .app kommt aus den
 # Build-Einstellungen und wird erst nach dem Build bestimmt: make expandiert

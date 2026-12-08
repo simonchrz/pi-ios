@@ -35,6 +35,8 @@ struct ChatView: View {
     /// Suchsheet und Sprungziel für den Highlight-Rahmen.
     @State private var showSearch = false
     @State private var jumpTarget: JumpTarget?
+    /// Hinweis „Kontext fast voll“ und wann „Später“ gedrückt wurde.
+    @State private var contextHint = ContextHint()
     @FocusState private var focus: ChatFocus?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -97,6 +99,14 @@ struct ChatView: View {
                     .padding(.vertical, 6)
                     .transition(.opacity)
                 }
+                if let use = info.contextUse,
+                   contextHint.shows(use: use, compacting: info.compacting, canCompact: info.takes("compact")) {
+                    ContextBanner(use: use, working: info.working) {
+                        run("Kontext kompaktiert") { try await client.compact(sessionID) }
+                    } onDismiss: {
+                        withAnimation { contextHint.dismiss(at: use) }
+                    }
+                }
                 ExtensionStatus(session: session)
                 if !info.questions.isEmpty {
                     // Der Fragebereich bekommt eine eigene, gedeckelte
@@ -151,7 +161,14 @@ struct ChatView: View {
             ToolbarItem(placement: .principal) {
                 VStack(spacing: 0) {
                     Text(info.title).font(.headline).lineLimit(1)
-                    Text(headerLine(info)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                    HStack(spacing: 6) {
+                        let line = headerLine(info)
+                        if !line.isEmpty {
+                            Text(line).foregroundStyle(.secondary).lineLimit(1)
+                        }
+                        if let use = info.contextUse { ContextMeter(use: use) }
+                    }
+                    .font(.caption2)
                 }
             }
             ToolbarItem(placement: .topBarTrailing) {
@@ -165,6 +182,7 @@ struct ChatView: View {
             ToolbarItem(placement: .topBarTrailing) { actions(info) }
         }
         .animation(.default, value: info.compacting)
+        .onChange(of: info.contextUse, initial: true) { _, use in contextHint.update(use: use) }
         .overlay(alignment: .top) {
             if let toast {
                 ToastView(toast: toast)
@@ -249,7 +267,7 @@ struct ChatView: View {
             }
             .disabled(!info.takes("rename"))
             Button("Kontext kompaktieren", systemImage: "arrow.down.right.and.arrow.up.left") {
-                run { try await client.compact(sessionID) }
+                run("Kontext kompaktiert") { try await client.compact(sessionID) }
             }
             .disabled(info.working || !info.takes("compact"))
             Button("Extensions neu laden", systemImage: "arrow.clockwise") {
@@ -285,7 +303,6 @@ struct ChatView: View {
     private func headerLine(_ info: SessionInfo) -> String {
         var parts: [String] = []
         if let model = info.model { parts.append(model.displayName) }
-        if let use = info.contextUse { parts.append("\(Int((use * 100).rounded())) % Kontext") }
         if let cost = info.cost, cost > 0 { parts.append(String(format: "$%.2f", cost)) }
         return parts.joined(separator: " · ")
     }

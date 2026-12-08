@@ -59,6 +59,19 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: de.simonchrz.pi-ios.join
             CFBundleURLSchemes: [pirc]
+  PiAppTests:
+    # Render-Tests der App-Views (Markdown, Tabellen), im Simulator mit der
+    # App als Host: make apptest.
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - AppTests
+    dependencies:
+      - target: PiApp
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: de.simonchrz.pi-ios.tests
+        GENERATE_INFOPLIST_FILE: YES
   ShareExtension:
     type: app-extension
     platform: iOS
@@ -100,3 +113,5 @@ schemes:
       config: Debug
     test:
       config: Debug
+      targets:
+        - PiAppTests

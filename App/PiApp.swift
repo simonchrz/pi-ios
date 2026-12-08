@@ -5,6 +5,8 @@ import UserNotifications
 
 @main
 struct PiApp: App {
+    /// Nur für die Kurzbefehle am App-Icon (`QuickActionRouter`).
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @State private var client: PiClient
     @Environment(\.scenePhase) private var scenePhase
     @State private var background: BackgroundKeeper
@@ -38,6 +40,10 @@ struct PiApp: App {
                 .environment(router)
                 .environment(drafts)
                 .environment(readMarks)
+                // Entkoppelt führen die Kurzbefehle am App-Icon ins Leere.
+                .onChange(of: client.isPaired, initial: true) { _, paired in
+                    if !paired { QuickActionRouter.shared.publish([]) }
+                }
                 .onOpenURL { url in
                     // Ein gescannter QR-Code mit pirc://join öffnet die App direkt.
                     if let link = JoinLink(link: url.absoluteString) {

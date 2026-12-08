@@ -43,3 +43,12 @@ jobs:
           xcodebuild build -project PiApp.xcodeproj -scheme PiApp \
             -destination 'generic/platform=iOS Simulator' \
             CODE_SIGNING_ALLOWED=NO | tail -50
+      # Render-Tests der App-Views im Simulator (erstes verfügbares iPhone).
+      - name: Render-Tests
+        run: |
+          set -o pipefail
+          sim=$(xcrun simctl list devices available -j \
+            | jq -r '[.devices[][] | select(.name | startswith("iPhone"))][0].udid')
+          xcodebuild test -project PiApp.xcodeproj -scheme PiApp \
+            -destination "id=$sim" -only-testing:PiAppTests \
+            CODE_SIGNING_ALLOWED=NO | tail -80
