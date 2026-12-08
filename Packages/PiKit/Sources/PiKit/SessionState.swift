@@ -16,6 +16,10 @@ public final class SessionState: Identifiable {
     public internal(set) var commands: [SlashCommand]?
     /// Ein vorgemerkter Prompt, den pi nach dem Wiederverbinden abgelehnt hat.
     public internal(set) var queueError: String?
+    /// Worauf der laufende Tool-Aufruf wartet (etwa die CI eines PRs), für
+    /// die Sessionliste. Eigene Eigenschaft statt aus `chat` berechnet: So
+    /// zeichnet die Liste nicht bei jedem Stück einer Antwort neu.
+    public private(set) var waiting: WaitActivity?
 
     @ObservationIgnored var ref: SessionRef
     /// Für welches Modell acceptsImages gilt oder gerade erfragt wird.
@@ -41,4 +45,11 @@ public final class SessionState: Identifiable {
         self.info = info
         self.ref = ref
     }
+
+    /// Nach jeder Änderung an `chat` oder `info.working` aufrufen.
+    func refreshWaiting() {
+        let now = info.working ? chat.runningWait : nil
+        if now != waiting { waiting = now }
+    }
 }
+

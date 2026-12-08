@@ -95,6 +95,7 @@ extension PiClient {
         if s.chat.items.isEmpty, s.cachedHistory == nil, !key.isEmpty,
            let data = historyCache.load(session: key), let cached = try? History(serializedBytes: data) {
             s.chat.apply(history: cached, after: nil)
+            s.refreshWaiting()
             s.cachedHistory = cached
         }
         s.chat.loading = true
@@ -116,6 +117,7 @@ extension PiClient {
                 return
             }
             s.chat.apply(history: history, after: after)
+            s.refreshWaiting()
             s.lastSeq = history.seq
             if !key.isEmpty, let merged = HistoryMerge.merge(cached: s.cachedHistory, reply: history, after: after) {
                 s.cachedHistory = merged
@@ -193,5 +195,6 @@ extension PiClient {
         default:
             break
         }
+        s.refreshWaiting()
     }
 }

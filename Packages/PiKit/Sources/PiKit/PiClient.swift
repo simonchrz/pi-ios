@@ -431,6 +431,7 @@ public final class PiClient {
                 latestNotice = NoticeEvent(sessionID: s.id, number: notice.number, kind: notice.kind)
             }
             s.info = info
+            s.refreshWaiting()
             if wanted.last == s.id { checkImages(s) }
         }
 

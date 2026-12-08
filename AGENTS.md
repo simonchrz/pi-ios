@@ -55,6 +55,11 @@ große eingefügte Texte werden zugeklappt dargestellt.
 - „Ältere Nachrichten laden“ holt den Verlauf bis `Chat.limit`.
 - Kontext: Balken mit Prozent im Chat-Kopf; ab 80 % ein Hinweis über dem
   Eingabefeld mit „Kompaktieren“ und „Später“ (`ContextLevel`, `ContextHint`).
+- Warten sichtbar: Ein laufender bash-Aufruf, der nur wartet (`gh pr checks`,
+  `gh run watch`, Schleifen mit `sleep`), zeigt „Wartet auf CI · PR 890 · alle
+  30 s“ statt des Befehls, auch in der Sessionliste (`WaitActivity`,
+  `SessionState.waiting`). Laufende Aufrufe zeigen Laufzeit und letzte
+  Ausgabezeile (`ToolOutputLine`).
 - Kurzbefehle am App-Icon: die drei obersten Sessions der Liste und „Neuer
   Agent“ (`QuickAction`, `QuickActionRouter`; Scene-Delegate nur dafür).
 - Teilen-Erweiterung (`ShareExtension/`): Text, Links, Bilder und Dateien

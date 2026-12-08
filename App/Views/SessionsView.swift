@@ -305,6 +305,13 @@ struct SessionRow: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
+            if let wait = session.waiting {
+                // Läuft gerade ein Befehl, der nur wartet (etwa auf die CI).
+                Label(wait.label, systemImage: "hourglass")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
             if let notice = info.notice, !notice.text.isEmpty {
                 Text(notice.text)
                     .font(.subheadline)

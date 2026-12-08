@@ -67,6 +67,26 @@ private func delta(_ id: String, block: UInt32 = 0, text: String? = nil, thinkin
         #expect(done == [ContentBlock(kind: .text, text: "Hallo!")])
     }
 
+    @Test func laufenderWarteAufrufWirdErkannt() {
+        var chat = Chat()
+        #expect(chat.runningWait == nil)
+        var call = Pirc_V1alpha1_ToolCall()
+        call.toolCallID = "c1"
+        call.toolName = "bash"
+        call.argumentsJson = #"{"command":"gh pr checks 890 --watch"}"#
+        chat.apply(item("e1", .toolCall(call)))
+        #expect(chat.runningWait == WaitActivity(kind: .ci, pr: 890))
+        // Ein Stück Antwort danach ändert nichts am laufenden Aufruf.
+        chat.apply(delta: delta("m1", text: "warte"), at: Date())
+        #expect(chat.runningWait?.pr == 890)
+
+        var result = Pirc_V1alpha1_ToolResult()
+        result.toolCallID = "c1"
+        result.text = "ok"
+        chat.apply(item("e2", .toolResult(result)))
+        #expect(chat.runningWait == nil)
+    }
+
     @Test func toolResultJoinsItsCall() {
         var chat = Chat()
         var call = Pirc_V1alpha1_ToolCall()

@@ -15,7 +15,7 @@ struct ChatItemView: View, Equatable {
         case .assistant(let blocks, let streaming, let stop, let error, _, _):
             AssistantView(blocks: blocks, streaming: streaming, stop: stop, error: error)
         case .tool(let name, let arguments, let progress, let outcome):
-            ToolView(name: name, arguments: arguments, progress: progress, outcome: outcome)
+            ToolView(name: name, arguments: arguments, progress: progress, outcome: outcome, start: item.at)
         case .compaction(let summary, let tokensBefore):
             SystemNote(icon: "arrow.down.right.and.arrow.up.left",
                        title: "Kontext kompaktiert (vorher \(tokensBefore.formatted()) Tokens)", detail: summary)
@@ -297,6 +297,8 @@ struct ToolView: View {
     let arguments: String
     let progress: String?
     let outcome: ToolOutcome?
+    /// Seit wann der Aufruf läuft: für die Laufzeit, solange er läuft.
+    var start: Date = .now
     @State private var expanded = false
 
     var body: some View {
@@ -317,17 +319,38 @@ struct ToolView: View {
                 }
             }
         } label: {
-            HStack(spacing: 8) {
-                status
-                Text(name.isEmpty ? "Tool" : name).font(.footnote.bold())
-                Text(Self.summary(name: name, arguments: arguments))
-                    .font(.footnote.monospaced())
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Spacer(minLength: 0)
-                if let ms = outcome?.durationMs {
-                    Text(Self.took(ms)).font(.caption2).foregroundStyle(.tertiary)
+            // Ein laufender Aufruf, der nur wartet (CI, sleep-Schleife), sagt
+            // worauf, statt den abgeschnittenen Befehl zu zeigen.
+            let wait = outcome == nil ? WaitActivity.detect(tool: name, arguments: arguments) : nil
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 8) {
+                    status
+                    if let wait {
+                        Text(wait.label)
+                            .font(.footnote.bold())
+                            .lineLimit(1)
+                    } else {
+                        Text(name.isEmpty ? "Tool" : name).font(.footnote.bold())
+                        Text(Self.summary(name: name, arguments: arguments))
+                            .font(.footnote.monospaced())
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                    Spacer(minLength: 0)
+                    if let ms = outcome?.durationMs {
+                        Text(Self.took(ms)).font(.caption2).foregroundStyle(.tertiary)
+                    } else if outcome == nil {
+                        RunningClock(start: start)
+                    }
+                }
+                // Was der Befehl zuletzt ausgab, ohne aufzuklappen.
+                if outcome == nil, let line = ToolOutputLine.last(in: progress) {
+                    Text(line)
+                        .font(.caption.monospaced())
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .padding(.leading, 22)
                 }
             }
         }
@@ -487,5 +510,18 @@ struct ImagePreview: View {
         }
         .contentShape(.rect)
         .onTapGesture { dismiss() }
+    }
+}
+
+/// Laufzeit eines laufenden Tool-Aufrufs, sekündlich: „4:12“.
+struct RunningClock: View {
+    let start: Date
+
+    var body: some View {
+        TimelineView(.periodic(from: start, by: 1)) { context in
+            Text(CompactionProgress.clock(context.date.timeIntervalSince(start)))
+                .font(.caption2.monospaced())
+                .foregroundStyle(.tertiary)
+        }
     }
 }

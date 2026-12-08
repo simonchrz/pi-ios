@@ -99,6 +99,16 @@ import UIKit
         }
     }
 
+    /// Laufende Tool-Aufrufe: Warte-Label, Laufzeit und letzte Ausgabezeile.
+    @Test func laufenderToolAufrufRendert() {
+        let wait = #"{"command":"for i in $(seq 1 40); do gh pr checks 890; sleep 30; done"}"#
+        Self.render(ToolView(name: "bash", arguments: wait, progress: "\u{1B}[33mpending\u{1B}[0m\r\nci  pending",
+                             outcome: nil, start: .now.addingTimeInterval(-75)))
+        Self.render(ToolView(name: "bash", arguments: #"{"command":"make test"}"#, progress: nil, outcome: nil))
+        Self.render(ToolView(name: "bash", arguments: wait, progress: nil,
+                             outcome: ToolOutcome(text: "ok", isError: false, durationMs: 1200, exitCode: 0)))
+    }
+
     /// `ImageRenderer` erzeugt ein Bild in voller Breite.
     @Test func imageRendererZeichnetMarkdown() throws {
         let renderer = ImageRenderer(content: MarkdownText(text: "# Titel\n\nAbsatz mit **fett**.")
