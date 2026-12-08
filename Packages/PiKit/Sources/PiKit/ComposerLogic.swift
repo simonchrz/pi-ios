@@ -71,6 +71,64 @@ public enum ComposerLogic {
         return chip.isEmpty ? prompt : chip + "\n\n" + prompt
     }
 
+    /// Was ein Prompt mit Chip tatsächlich verschickt.
+    public struct Outgoing: Equatable, Sendable {
+        /// Der Prompt-Text.
+        public var text: String
+        /// Der Chip als Textdatei, wenn er nicht in den Prompt passt.
+        public var chipFile: PreparedFile?
+    }
+
+    /// Der Name der Datei, als die ein zu großer Chip mitgeht.
+    public static let chipFileName = "Eingefügter Text.txt"
+
+    /// Der Chip steht vor dem Prompt, solange beides zusammen höchstens
+    /// `limit` Bytes hat. Sonst geht er als Textdatei mit (wenn die Session
+    /// Dateien annimmt), statt am Frame-Limit des Relays zu scheitern.
+    public static func outgoing(prompt: String, chip: String?, limit: Int, acceptsFiles: Bool) -> Outgoing {
+        let inline = outgoing(prompt: prompt, chip: chip)
+        guard let chip, !chip.isEmpty, acceptsFiles, inline.utf8.count > limit else {
+            return Outgoing(text: inline, chipFile: nil)
+        }
+        let file = PreparedFile(name: chipFileName, mimeType: "text/plain", data: Data(chip.utf8))
+        return Outgoing(text: prompt, chipFile: file)
+    }
+
+    /// Was ein Tipp auf Senden auslöst.
+    public enum SendDecision: Equatable, Sendable {
+        /// Nichts zu senden.
+        case nothing
+        /// Als Prompt senden (Chip, Bilder und Dateien mit).
+        case prompt(String)
+        /// Ein eingebauter Befehl; das Feld wird geleert.
+        case command(SlashAction)
+        /// Nicht senden, sondern erklären; "Als Text senden" schickt `text`.
+        case refuse(message: String, text: String)
+    }
+
+    /// Entscheidet, was mit der Eingabe passiert. `hasAttachments`: Bilder
+    /// oder Dateien hängen an.
+    public static func decide(input: String, hasAttachments: Bool, chip: String?,
+                              remote: [SlashCommand]?, takes: (String) -> Bool) -> SendDecision {
+        let prompt = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !prompt.isEmpty || hasAttachments || !(chip?.isEmpty ?? true) else { return .nothing }
+        switch SlashCommands.parse(prompt, remote: remote, takes: takes) {
+        case .text:
+            return .prompt(prompt)
+        case .action(.prompt(let command)):
+            // Befehl einer Extension, ein Prompt-Template oder ein Skill.
+            return .prompt(command)
+        case .action(let action):
+            guard !hasAttachments else {
+                return .refuse(message: "Bilder und Dateien lassen sich nicht mit einem Befehl senden.", text: prompt)
+            }
+            return .command(action)
+        case .refused(let why):
+            // Mit Anhängen ist es eher ein Text, der mit / beginnt.
+            return hasAttachments ? .prompt(prompt) : .refuse(message: why, text: prompt)
+        }
+    }
+
     /// Ob überhaupt etwas gesendet werden kann.
     public static func canSend(text: String, attachments: Int, files: Int, chip: String?,
                                sending: Bool, ready: Bool) -> Bool {

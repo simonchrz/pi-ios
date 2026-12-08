@@ -436,30 +436,21 @@ struct Composer: View {
     }
 
     private func send(_ delivery: PiClient.Delivery) {
-        let prompt = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let sent = attachments
         let sentFiles = files
-        guard !prompt.isEmpty || !sent.isEmpty || !sentFiles.isEmpty || !(pasted?.text.isEmpty ?? true) else { return }
-        switch SlashCommands.parse(prompt, remote: sessionCommands, takes: takes) {
-        case .text:
+        let decision = ComposerLogic.decide(input: text, hasAttachments: !sent.isEmpty || !sentFiles.isEmpty,
+                                            chip: pasted?.text, remote: sessionCommands, takes: takes)
+        switch decision {
+        case .nothing:
+            return
+        case .prompt(let prompt):
             sendText(prompt, chip: pasted?.text, images: sent, files: sentFiles, delivery: delivery)
-        case .action(.prompt(let command)):
-            // Befehl einer Extension, ein Prompt-Template oder ein Skill.
-            sendText(command, chip: pasted?.text, images: sent, files: sentFiles, delivery: delivery)
-        case .action(let action):
-            guard sent.isEmpty, sentFiles.isEmpty else {
-                refusal = Refusal(message: "Bilder und Dateien lassen sich nicht mit einem Befehl senden.", text: prompt, delivery: delivery)
-                return
-            }
+        case .command(let action):
             text = ""
             focus.wrappedValue = nil
             onCommand(action)
-        case .refused(let why):
-            guard sent.isEmpty, sentFiles.isEmpty else {
-                sendText(prompt, chip: pasted?.text, images: sent, files: sentFiles, delivery: delivery)
-                return
-            }
-            refusal = Refusal(message: why, text: prompt, delivery: delivery)
+        case .refuse(let message, let prompt):
+            refusal = Refusal(message: message, text: prompt, delivery: delivery)
         }
     }
 
@@ -467,7 +458,11 @@ struct Composer: View {
     /// Chip, Bilder und Dateien zurück, ohne Neues zu überschreiben.
     private func sendText(_ typed: String, chip: String?, images sent: [Attachment],
                           files sentFiles: [FileAttachment], delivery: PiClient.Delivery) {
-        let outgoing = ComposerLogic.outgoing(prompt: typed, chip: chip)
+        // Ein riesiger Chip geht als Textdatei mit; mit Bildern bleibt ihnen
+        // die Hälfte des Frames.
+        let textRoom = client.imageByteLimit / (sent.isEmpty ? 1 : 2)
+        let plan = ComposerLogic.outgoing(prompt: typed, chip: chip, limit: textRoom, acceptsFiles: acceptsFiles)
+        let outgoing = plan.text
         setText("")
         attachments = []
         files = []
@@ -483,7 +478,8 @@ struct Composer: View {
                 let images = try await Task.detached(priority: .userInitiated) {
                     try ImagePreparer.prepare(originals, limit: limit)
                 }.value
-                let prepared = sentFiles.map { PreparedFile(name: $0.name, mimeType: $0.mimeType, data: $0.data) }
+                let prepared = (plan.chipFile.map { [$0] } ?? [])
+                    + sentFiles.map { PreparedFile(name: $0.name, mimeType: $0.mimeType, data: $0.data) }
                 try await client.prompt(outgoing, images: images, files: prepared, to: sessionID, delivery: delivery)
             } catch {
                 let back = ComposerLogic.restore(typed: typed, chip: chip, field: text, currentChip: pasted?.text)

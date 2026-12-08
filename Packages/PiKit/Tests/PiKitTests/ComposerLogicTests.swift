@@ -77,4 +77,47 @@ struct ComposerLogicTests {
         #expect(ComposerLogic.fileFits(size: max / 2, existing: [max / 2]))
         #expect(!ComposerLogic.fileFits(size: max / 2, existing: [max / 2, 1]))
     }
+
+    @Test func tooLargeChipGoesAsTextFile() {
+        let chip = String(repeating: "z", count: 100)
+        // Passt: der Chip steht vor dem Prompt.
+        let inline = ComposerLogic.outgoing(prompt: "frage", chip: chip, limit: 1000, acceptsFiles: true)
+        #expect(inline.text == chip + "\n\nfrage")
+        #expect(inline.chipFile == nil)
+        // Passt nicht: der Chip als Datei, der Prompt allein.
+        let file = ComposerLogic.outgoing(prompt: "frage", chip: chip, limit: 50, acceptsFiles: true)
+        #expect(file.text == "frage")
+        #expect(file.chipFile?.name == ComposerLogic.chipFileName)
+        #expect(file.chipFile?.mimeType == "text/plain")
+        #expect(file.chipFile?.data == Data(chip.utf8))
+        // Ohne Dateien bleibt er im Text; das Limit meldet dann der Client.
+        let noFiles = ComposerLogic.outgoing(prompt: "frage", chip: chip, limit: 50, acceptsFiles: false)
+        #expect(noFiles.chipFile == nil)
+        #expect(noFiles.text.hasPrefix(chip))
+        // Ohne Chip nie eine Datei, auch wenn der Text zu lang ist.
+        #expect(ComposerLogic.outgoing(prompt: chip, chip: nil, limit: 10, acceptsFiles: true).chipFile == nil)
+    }
+
+    private static let all: (String) -> Bool = { _ in true }
+
+    @Test func decidesWhatSendDoes() {
+        func decide(_ input: String, attachments: Bool = false, chip: String? = nil,
+                    remote: [SlashCommand]? = []) -> ComposerLogic.SendDecision {
+            ComposerLogic.decide(input: input, hasAttachments: attachments, chip: chip, remote: remote, takes: Self.all)
+        }
+        #expect(decide("  ") == .nothing)
+        #expect(decide("", chip: "c") == .prompt(""))
+        #expect(decide("", attachments: true) == .prompt(""))
+        #expect(decide(" hallo ") == .prompt("hallo"))
+        #expect(decide("/compact kurz") == .command(.compact(instructions: "kurz")))
+        // Befehl mit Anhängen: ablehnen, "Als Text senden" schickt die Eingabe.
+        #expect(decide("/compact", attachments: true)
+                == .refuse(message: "Bilder und Dateien lassen sich nicht mit einem Befehl senden.", text: "/compact"))
+        // Unbekannter Befehl: ablehnen; mit Anhängen ist es Text.
+        if case .refuse(_, let text) = decide("/gibtsnicht") { #expect(text == "/gibtsnicht") } else { Issue.record("nicht abgelehnt") }
+        #expect(decide("/gibtsnicht", attachments: true) == .prompt("/gibtsnicht"))
+        // Befehl einer Extension geht als Prompt.
+        let ext = SlashCommand(name: "review", description: "", origin: .extension)
+        #expect(decide("/review jetzt", remote: [ext]) == .prompt("/review jetzt"))
+    }
 }
