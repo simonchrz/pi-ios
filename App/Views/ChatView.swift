@@ -30,6 +30,11 @@ struct ChatView: View {
     /// Bis der Verlauf beim Öffnen einmal ganz da ist, geht es immer ans Ende;
     /// danach entscheidet `following`.
     @State private var initialLoad = true
+    /// Höhe des Fragebereichs; gedeckelt, damit Composer und Verlauf
+    /// auch bei langen Fragebögen nicht vom Bildschirm rutschen.
+    @State private var questionsHeight: CGFloat = 0
+    /// Höchste Höhe des Fragebereichs, danach scrollt er selbst.
+    static let questionMaxHeight: CGFloat = 340
     @FocusState private var focus: ChatFocus?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -189,8 +194,21 @@ struct ChatView: View {
                 if let ui = session.chat.extensionUI, !ui.statuses.isEmpty {
                     StatusLine(ui: ui)
                 }
-                ForEach(info.questions) { q in
-                    QuestionCard(question: q, sessionID: sessionID, onError: { error = $0 }, focus: $focus)
+                if !info.questions.isEmpty {
+                    // Der Fragebereich bekommt eine eigene, gedeckelte
+                    // Scrollfläche: Sonst wächst er mit langen Fragebögen
+                    // und presst Verlauf und Composer vom Bildschirm.
+                    ScrollView {
+                        VStack(spacing: 0) {
+                            ForEach(info.questions) { q in
+                                QuestionCard(question: q, sessionID: sessionID, onError: { error = $0 }, focus: $focus)
+                            }
+                        }
+                        .onGeometryChange(for: CGFloat.self) { geo in geo.size.height } action: { h in
+                            questionsHeight = h
+                        }
+                    }
+                    .frame(height: min(questionsHeight, Self.questionMaxHeight))
                 }
                 Composer(sessionID: sessionID, working: info.working, onError: { error = $0 },
                          acceptsImages: session.acceptsImages, focus: $focus, text: $draft, prefill: $prefill,
