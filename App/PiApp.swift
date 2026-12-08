@@ -10,12 +10,14 @@ struct PiApp: App {
     @State private var background: BackgroundKeeper
     @State private var router: NotificationRouter
     @State private var drafts = DraftStore(defaults: .standard)
+    @State private var readMarks: ReadMarks
     /// Meldet Netzwechsel: zurück im WLAN sofort verbinden, ohne ruhen.
     @State private var network: NetworkMonitor
 
     init() {
         let client = PiClient(deviceLabel: UIDevice.current.name, historyCache: FileHistoryCache())
-        let background = BackgroundKeeper()
+        let readMarks = ReadMarks(defaults: .standard)
+        let background = BackgroundKeeper(marks: readMarks)
         let router = NotificationRouter(client: client, background: background)
         // Vor dem Ende des Starts: Eine Mitteilung kann die App gerade erst
         // geweckt haben (Antworten).
@@ -23,6 +25,7 @@ struct PiApp: App {
         let network = NetworkMonitor()
         network.start { path in client.networkChanged(path) }
         _network = State(initialValue: network)
+        _readMarks = State(initialValue: readMarks)
         _client = State(initialValue: client)
         _background = State(initialValue: background)
         _router = State(initialValue: router)
@@ -34,6 +37,7 @@ struct PiApp: App {
                 .environment(client)
                 .environment(router)
                 .environment(drafts)
+                .environment(readMarks)
                 .onOpenURL { url in
                     // Ein gescannter QR-Code mit pirc://join öffnet die App direkt.
                     if let link = JoinLink(link: url.absoluteString) {
@@ -70,6 +74,12 @@ final class BackgroundKeeper {
 
     private var task: UIBackgroundTaskIdentifier = .invalid
     private var watcher: Task<Void, Never>?
+    /// Für die Zahl am App-Icon, die eine Mitteilung mitbringt.
+    private let marks: ReadMarks
+
+    init(marks: ReadMarks) {
+        self.marks = marks
+    }
 
     /// So lange gilt pi nach einer Antwort aus einer Mitteilung als
     /// arbeitend, auch wenn die Ankündigung das noch nicht sagt.
@@ -88,6 +98,7 @@ final class BackgroundKeeper {
             // iOS nimmt die Zeit zurück: sauber trennen.
             MainActor.assumeIsolated { self?.finish(client) }
         }
+        let marks = marks
         watcher = Task { [weak self] in
             var watch = BackgroundWatch(sessions: initial)
             let started = ContinuousClock.now
@@ -96,7 +107,7 @@ final class BackgroundKeeper {
                 try? await Task.sleep(for: Self.pollInterval)
                 if Task.isCancelled { return }
                 let infos = client.sessions.values.map(\.info)
-                for alert in watch.alerts(for: infos) { Self.post(alert) }
+                for alert in watch.alerts(for: infos) { Self.post(alert, badge: marks.unreadCount(infos)) }
                 let grace = startingWork && ContinuousClock.now < started + Self.startGrace
                 if !client.state.isReady || !(grace || BackgroundWatch.worthStaying(infos)) { break }
             }
@@ -128,11 +139,13 @@ final class BackgroundKeeper {
     /// Fragt einmal nach der Erlaubnis für Mitteilungen; danach fragt iOS
     /// nicht mehr, der Aufruf ist dann folgenlos.
     static func requestPermission() {
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
     }
 
-    static func post(_ alert: BackgroundWatch.Alert) {
+    /// `badge`: die Zahl ungelesener Sessions fürs App-Icon.
+    static func post(_ alert: BackgroundWatch.Alert, badge: Int? = nil) {
         let content = UNMutableNotificationContent()
+        if let badge { content.badge = NSNumber(value: badge) }
         content.title = alert.title
         content.body = alert.body
         content.sound = .default

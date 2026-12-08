@@ -1,10 +1,12 @@
 import PiKit
 import SwiftUI
+import UserNotifications
 
 /// Die laufenden pi-Sessions und, daneben oder darüber, die geöffnete.
 struct SessionsView: View {
     @Environment(PiClient.self) private var client
     @Environment(NotificationRouter.self) private var router
+    @Environment(ReadMarks.self) private var marks
     @State private var selection: String?
     @State private var showSettings = false
     @State private var showNewAgent = false
@@ -55,6 +57,10 @@ struct SessionsView: View {
                 }
             }
             .refreshable { client.reconnectNow() }
+            // Die Zahl am App-Icon: Sessions mit Neuem seit dem letzten Ansehen.
+            .onChange(of: marks.unreadCount(client.sessions.values.map(\.info)), initial: true) { _, count in
+                UNUserNotificationCenter.current().setBadgeCount(count) { _ in }
+            }
             // Verschwindet eine Zeile (Session beendet), darf das nicht
             // mitten in einer Swipe- oder Alert-Animation passieren —
             // sonst crasht UICollectionView. Listen-Animation aus und der
@@ -196,6 +202,7 @@ struct SessionListRow: View {
 }
 
 struct SessionRow: View {
+    @Environment(ReadMarks.self) private var marks
     let session: SessionState
 
     var body: some View {
@@ -206,6 +213,10 @@ struct SessionRow: View {
                     ProgressView().controlSize(.mini)
                 } else if !info.questions.isEmpty {
                     Image(systemName: "questionmark.bubble.fill").foregroundStyle(.orange)
+                } else if marks.isUnread(info) {
+                    // Fertig oder fehlgeschlagen, seit Simon zuletzt reinsah.
+                    Circle().fill(.tint).frame(width: 9, height: 9)
+                        .accessibilityLabel("Neu")
                 }
                 Text(info.title).font(.headline).lineLimit(1)
             }

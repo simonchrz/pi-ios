@@ -13,6 +13,8 @@ struct ChatView: View {
     let sessionID: String
     @Environment(PiClient.self) private var client
     @Environment(DraftStore.self) private var drafts
+    @Environment(ReadMarks.self) private var marks
+    @Environment(\.scenePhase) private var scenePhase
     @State private var error: String?
     @State private var showModels = false
     @State private var sheet: ChatSheet?
@@ -55,6 +57,10 @@ struct ChatView: View {
                     .onChange(of: jumpTarget) { _, target in
                         if let target { jump(to: target, proxy: proxy) }
                     }
+                    // Was man offen vor sich hat, ist gelesen, auch was
+                    // währenddessen fertig wird; im Hintergrund nicht.
+                    .onChange(of: session.info.notice?.number, initial: true) { markRead() }
+                    .onChange(of: scenePhase) { markRead() }
                     .onChange(of: session.chat.loading) { _, loading in
                         // Nach „Ältere Nachrichten laden“ dort bleiben, wo
                         // man war: beim bisher ersten Eintrag.
@@ -362,6 +368,11 @@ struct ChatView: View {
         } label: {
             Image(systemName: "ellipsis.circle")
         }
+    }
+
+    private func markRead() {
+        guard scenePhase == .active, let session else { return }
+        marks.markRead(session.info)
     }
 
     /// Über dem Verlauf, wenn ältere Einträge fehlen: nachladen, solange
