@@ -20,6 +20,12 @@ targets:
       - App
     dependencies:
       - package: PiKit
+      - target: ShareExtension
+    entitlements:
+      # App Group mit der Teilen-Erweiterung (ShareInbox).
+      path: App/PiApp.entitlements
+      properties:
+        com.apple.security.application-groups: [group.de.simonchrz.pi-ios]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: de.simonchrz.pi-ios
@@ -45,6 +51,38 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: de.simonchrz.pi-ios.join
             CFBundleURLSchemes: [pirc]
+  ShareExtension:
+    type: app-extension
+    platform: iOS
+    sources:
+      - ShareExtension
+    dependencies:
+      - package: PiKit
+    entitlements:
+      path: ShareExtension/ShareExtension.entitlements
+      properties:
+        com.apple.security.application-groups: [group.de.simonchrz.pi-ios]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: de.simonchrz.pi-ios.share
+        PRODUCT_NAME: ShareExtension
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: pi
+    info:
+      path: ShareExtension/Info.plist
+      properties:
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsText: true
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+              NSExtensionActivationSupportsImageWithMaxCount: 10
+              NSExtensionActivationSupportsFileWithMaxCount: 5
 schemes:
   PiApp:
     build:

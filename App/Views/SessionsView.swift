@@ -7,6 +7,10 @@ struct SessionsView: View {
     @Environment(PiClient.self) private var client
     @Environment(NotificationRouter.self) private var router
     @Environment(ReadMarks.self) private var marks
+    @Environment(DraftStore.self) private var drafts
+    @Environment(\.scenePhase) private var scenePhase
+    /// Was aus der Teilen-Erweiterung nicht mehr in den Entwurf passte.
+    @State private var importNote: String?
     @State private var selection: String?
     @State private var showSettings = false
     @State private var showNewAgent = false
@@ -120,6 +124,21 @@ struct SessionsView: View {
         }
         // Eine angetippte Mitteilung öffnet ihre Session, sobald sie bekannt ist.
         .onChange(of: router.pendingSession, initial: true) { _, _ in openPending() }
+        // Geteiltes aus anderen Apps in die Entwürfe holen und die Session öffnen.
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            if phase == .active { importShared() }
+        }
+        // Die Teilen-Erweiterung zeigt die Sessions, die die App zuletzt kannte.
+        .onChange(of: sharedSessions, initial: true) { _, sessions in
+            guard client.state.isReady else { return }
+            try? ShareInbox.shared()?.writeSessions(sessions)
+        }
+        .alert("Nicht alles übernommen", isPresented: Binding(get: { importNote != nil },
+                                                              set: { if !$0 { importNote = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(importNote ?? "")
+        }
         // Wird anderswo ein Turn fertig oder fragt pi, kurz spürbar machen;
         // in der offenen Session sieht man es ohnehin.
         .sensoryFeedback(trigger: client.latestNotice) { _, notice in
@@ -130,6 +149,34 @@ struct SessionsView: View {
             case .question: .warning
             }
             return feedback
+        }
+    }
+
+    private var sharedSessions: [SharedSession] {
+        client.sortedSessions.map { s in
+            let info = s.info
+            let host = info.hostLabel.isEmpty ? info.hostname : info.hostLabel
+            return SharedSession(id: info.id, title: info.title,
+                                 subtitle: [host, info.shortCwd].filter { !$0.isEmpty }.joined(separator: " · "))
+        }
+    }
+
+    /// Übernimmt, was die Teilen-Erweiterung abgelegt hat, in die Entwürfe
+    /// und öffnet die Session des Letzten.
+    private func importShared() {
+        guard let inbox = ShareInbox.shared() else { return }
+        var dropped = 0
+        var last: String?
+        for item in inbox.drain() where !item.isEmpty {
+            var draft = drafts[item.session]
+            dropped += draft.merge(item)
+            drafts[item.session] = draft
+            last = item.session
+        }
+        if let last { router.pendingSession = last }
+        if dropped > 0 {
+            importNote = dropped == 1 ? "Ein Bild oder eine Datei passte nicht mehr in den Entwurf."
+                                      : "\(dropped) Bilder oder Dateien passten nicht mehr in den Entwurf."
         }
     }
 

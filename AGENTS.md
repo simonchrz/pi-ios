@@ -46,6 +46,15 @@ große eingefügte Texte werden zugeklappt dargestellt.
   beim Verlassen der Session erhalten; Text und Chip auch über einen
   Neustart (UserDefaults), Bilder und Dateien nur im Speicher.
 - Kopieren: ganze Antwort (Knopf unter fertigen Antworten) und Codeblöcke.
+- Ungelesen: Punkt in der Liste und Zahl am App-Icon für Sessions mit neuer
+  Notice seit dem letzten Ansehen (`ReadMarks`).
+- Netzwechsel (`NetworkMonitor`, `NetworkGate`): zurück im WLAN sofort
+  verbinden; liegt das Relay im Heimnetz, ruhen ohne WLAN die Versuche.
+- „Ältere Nachrichten laden“ holt den Verlauf bis `Chat.limit`.
+- Teilen-Erweiterung (`ShareExtension/`): Text, Links, Bilder und Dateien
+  aus anderen Apps landen als Entwurf in einer Session. Übergabe über die
+  App Group `group.de.simonchrz.pi-ios` (`ShareInbox`); die App holt beim
+  Aktivieren ab und öffnet die Session.
 - Ohne Verbindung werden Prompts vorgemerkt und beim Wiederverbinden der
   Reihe nach gesendet (`PromptQueue.swift`).
 - Im Vordergrund Haptik, wenn eine andere Session fertig wird oder fragt
