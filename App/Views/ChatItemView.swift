@@ -166,7 +166,7 @@ struct ThinkingView: View {
 }
 
 /// Aufeinanderfolgende Tool-Aufrufe einer Arbeit, eingeklappt zu einer
-/// Zeile („12 Aufrufe“), ausklappbar wie in der Claude-App.
+/// Zeile („12 Befehle ausgeführt“), ausklappbar wie in der Claude-App.
 struct ToolGroupView: View {
     let items: [ChatItem]
     @State private var expanded = false
@@ -210,7 +210,8 @@ struct ToolGroupView: View {
                         .foregroundStyle(.green)
                         .font(.footnote)
                 }
-                Text(working ? "Arbeitet…" : "\(toolCount) \(toolCount == 1 ? "Aufruf" : "Aufrufe")")
+                Text(working ? "Arbeitet…"
+                             : "\(toolCount) \(toolCount == 1 ? "Befehl ausgeführt" : "Befehle ausgeführt")")
                     .font(.footnote.bold())
                 if failedCount > 0 {
                     Text("\(failedCount) fehlgeschlagen")
