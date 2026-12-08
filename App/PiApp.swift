@@ -13,6 +13,8 @@ struct PiApp: App {
     @State private var router: NotificationRouter
     @State private var drafts = DraftStore(defaults: .standard)
     @State private var readMarks: ReadMarks
+    /// Wie lange das Kompaktieren dauert: Countdown im Chat.
+    @State private var compactionTimes = CompactionTimes(defaults: .standard)
     /// Meldet Netzwechsel: zurück im WLAN sofort verbinden, ohne ruhen.
     @State private var network: NetworkMonitor
 
@@ -40,6 +42,15 @@ struct PiApp: App {
                 .environment(router)
                 .environment(drafts)
                 .environment(readMarks)
+                .environment(compactionTimes)
+                // Anfang und Ende jedes Kompaktierens, auch in Sessions,
+                // die gerade nicht offen sind.
+                .onChange(of: client.sessions.values.map(\.info), initial: true) { _, infos in
+                    if client.state.isReady { compactionTimes.update(infos) }
+                }
+                .onChange(of: client.state.isReady) { _, ready in
+                    if !ready { compactionTimes.interrupted() }
+                }
                 // Entkoppelt führen die Kurzbefehle am App-Icon ins Leere.
                 .onChange(of: client.isPaired, initial: true) { _, paired in
                     if !paired { QuickActionRouter.shared.publish([]) }

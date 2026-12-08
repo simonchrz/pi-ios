@@ -89,15 +89,8 @@ struct ChatView: View {
                     .transition(.opacity)
                 }
                 if info.compacting {
-                    HStack(spacing: 8) {
-                        ProgressView().controlSize(.small)
-                        Text("Kontext wird kompaktiert…")
-                    }
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 6)
-                    .transition(.opacity)
+                    CompactionStatus(sessionID: sessionID)
+                        .transition(.opacity)
                 }
                 if let use = info.contextUse,
                    contextHint.shows(use: use, compacting: info.compacting, canCompact: info.takes("compact")) {

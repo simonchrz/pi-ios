@@ -69,3 +69,40 @@ struct ContextBanner: View {
         .transition(.opacity)
     }
 }
+
+/// Während pi kompaktiert: vergangene Zeit und, sobald eine Schätzung da ist,
+/// Restzeit und ein Balken (`CompactionTimes`). pi meldet keinen echten
+/// Fortschritt; der Balken bleibt kurz vor dem Ende stehen, bis pi fertig ist.
+struct CompactionStatus: View {
+    let sessionID: String
+    @Environment(CompactionTimes.self) private var times
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let progress = times.progress(sessionID, now: context.date)
+            VStack(spacing: 4) {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Kontext wird kompaktiert…")
+                    if let progress {
+                        Spacer(minLength: 4)
+                        Text(progress.label)
+                            .monospacedDigit()
+                            .foregroundStyle(progress.overdue ? .orange : .secondary)
+                    }
+                }
+                if let fraction = progress?.fraction {
+                    ProgressView(value: fraction)
+                        .tint(progress?.overdue == true ? .orange : .accentColor)
+                        .animation(.linear(duration: 1), value: fraction)
+                }
+            }
+            .accessibilityElement(children: .combine)
+        }
+        .font(.footnote)
+        .foregroundStyle(.secondary)
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal)
+        .padding(.vertical, 6)
+    }
+}
