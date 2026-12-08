@@ -9,6 +9,8 @@ struct SessionsView: View {
     @State private var showNewAgent = false
     /// Session, deren Löschen (Beenden) gerade bestätigt wird.
     @State private var pendingDelete: String?
+    /// Warum das Beenden nicht ging (etwa: pi arbeitet und lässt sich nicht abbrechen).
+    @State private var stopError: String?
 
     var body: some View {
         NavigationSplitView {
@@ -68,7 +70,11 @@ struct SessionsView: View {
                         // abgeklapppt ist; verschwindet die Zeile mitten in
                         // einer Animation, crasht UICollectionView.
                         try? await Task.sleep(for: .milliseconds(350))
-                        try? await client.stop(id)
+                        do {
+                            try await client.stop(id)
+                        } catch {
+                            stopError = error.localizedDescription
+                        }
                         pendingDelete = nil
                     }
                 }
@@ -83,6 +89,14 @@ struct SessionsView: View {
             } else {
                 ContentUnavailableView("Session wählen", systemImage: "bubble.left.and.text.bubble.right")
             }
+        }
+        .alert("Session nicht beendet", isPresented: Binding(
+            get: { stopError != nil },
+            set: { if !$0 { stopError = nil } }
+        )) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(stopError ?? "")
         }
         .sheet(isPresented: $showSettings) {
             NavigationStack { SettingsView() }

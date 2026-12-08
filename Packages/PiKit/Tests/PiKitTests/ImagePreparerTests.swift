@@ -36,6 +36,11 @@ import UniformTypeIdentifiers
         #expect(image.data.starts(with: [0xFF, 0xD8]))
     }
 
+    @Test func noImagesNeedNoRoom() throws {
+        // Auch ohne Platz (langer Text): keine Bilder, kein Fehler.
+        #expect(try ImagePreparer.prepare([], limit: 0).isEmpty)
+    }
+
     @Test func keepsSmallImagesSmall() throws {
         let image = try #require(try ImagePreparer.prepare([Self.image(width: 400, height: 300)], limit: 50 << 20).first)
         #expect(image.pixelWidth == 400)

@@ -42,4 +42,39 @@ struct ComposerLogicTests {
         #expect(ComposerLogic.canSend(text: "hi", attachments: 0, files: 0, chip: nil, sending: false, ready: false) == false)
         #expect(ComposerLogic.canSend(text: "hi", attachments: 0, files: 0, chip: nil, sending: false, ready: true))
     }
+
+    @Test func textFromTheAppStaysInTheField() {
+        let long = String(repeating: "x", count: 200)
+        // Abzweigen oder Rückgabe nach einem Fehler: kein Einfügen.
+        #expect(!ComposerLogic.collapsesIntoChip(old: "", new: long, programmatic: long))
+        // Eingefügt: in den Chip.
+        #expect(ComposerLogic.collapsesIntoChip(old: "", new: long, programmatic: nil))
+        // Ein anderer Text als der von der App geschriebene zählt weiter.
+        #expect(ComposerLogic.collapsesIntoChip(old: "", new: long, programmatic: "kurz"))
+    }
+
+    @Test func restoreAfterFailedSendKeepsWhatIsNew() {
+        // Nichts Neues: alles zurück.
+        let all = ComposerLogic.restore(typed: "frage", chip: "chip", field: "", currentChip: nil)
+        #expect(all.text == "frage")
+        #expect(all.chip == "chip")
+        // Inzwischen getippt: Feld bleibt, Chip kommt zurück.
+        let typed = ComposerLogic.restore(typed: "frage", chip: "chip", field: "neu", currentChip: nil)
+        #expect(typed.text == nil)
+        #expect(typed.chip == "chip")
+        // Inzwischen neuer Chip: alter davor, nichts geht verloren.
+        let merged = ComposerLogic.restore(typed: "", chip: "alt", field: "", currentChip: "neu")
+        #expect(merged.text == nil)
+        #expect(merged.chip == "alt\n\nneu")
+        // Ohne Chip bleibt der aktuelle.
+        #expect(ComposerLogic.restore(typed: "a", chip: nil, field: "", currentChip: "c").chip == "c")
+    }
+
+    @Test func filesHaveATotalLimit() {
+        let max = ComposerLogic.maxFileBytes
+        #expect(ComposerLogic.fileFits(size: max, existing: []))
+        #expect(!ComposerLogic.fileFits(size: max + 1, existing: []))
+        #expect(ComposerLogic.fileFits(size: max / 2, existing: [max / 2]))
+        #expect(!ComposerLogic.fileFits(size: max / 2, existing: [max / 2, 1]))
+    }
 }

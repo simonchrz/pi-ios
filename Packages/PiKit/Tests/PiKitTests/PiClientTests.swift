@@ -75,6 +75,14 @@ private func eventually(_ what: String, _ condition: () -> Bool) async throws {
         await #expect(throws: ImagePreparationError.self) { try await client.prompt("x", images: [huge], to: session.id) }
         #expect(relay.prompts.count == 1)
         #expect(!session.chat.items.contains { $0.entryID == nil })
+
+        // Schon der Text passt in keinen Frame: eigene Meldung, nichts gesendet.
+        let tooLong = String(repeating: "x", count: client.imageByteLimit + 1)
+        #expect(throws: PromptSizeError.self) { try client.imageRoom(for: tooLong) }
+        await #expect(throws: PromptSizeError.self) { try await client.prompt(tooLong, to: session.id) }
+        #expect(relay.prompts.count == 1)
+        #expect(!session.chat.items.contains { $0.entryID == nil })
+        #expect(try client.imageRoom(for: "abc") == client.imageByteLimit - 3)
         client.disconnect()
     }
 
