@@ -83,6 +83,13 @@ public struct SessionQuestion: Identifiable, Equatable, Sendable {
 
 public enum NoticeKind: Equatable, Sendable { case finished, failed, question }
 
+/// Eine neue Notice einer Session, wie der Client sie meldet.
+public struct NoticeEvent: Equatable, Sendable {
+    public var sessionID: String
+    public var number: UInt64
+    public var kind: NoticeKind
+}
+
 public struct SessionNotice: Equatable, Sendable {
     public var number: UInt64
     public var kind: NoticeKind

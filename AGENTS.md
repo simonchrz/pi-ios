@@ -40,7 +40,12 @@ große eingefügte Texte werden zugeklappt dargestellt.
 - Hintergrund: Arbeitet pi beim Wechsel in den Hintergrund, bleibt die
   Verbindung bis zu 25 s offen; neue Notices (fertig, Fehler, Frage) werden
   lokale Mitteilungen (`BackgroundWatch`, `BackgroundKeeper` in `PiApp.swift`).
-  Kein Push.
+  Kein Push. Tippen auf eine Mitteilung öffnet die Session; nach einem Turn
+  kann man direkt aus der Mitteilung antworten (`NotificationRouter`).
+- Ohne Verbindung werden Prompts vorgemerkt und beim Wiederverbinden der
+  Reihe nach gesendet (`PromptQueue.swift`).
+- Im Vordergrund Haptik, wenn eine andere Session fertig wird oder fragt
+  (`PiClient.latestNotice`).
 - Verlauf zwischen App-Starts: `FileHistoryCache` (Caches/history, je
   pi-Session-ID ein History-Protobuf). Beim Öffnen sofort gezeigt, dann nur
   `after_entry_id` nachgeholt; gespeichert nach jeder History-Antwort und am

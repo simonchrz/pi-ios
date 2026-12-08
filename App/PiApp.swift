@@ -5,14 +5,28 @@ import UserNotifications
 
 @main
 struct PiApp: App {
-    @State private var client = PiClient(deviceLabel: UIDevice.current.name, historyCache: FileHistoryCache())
+    @State private var client: PiClient
     @Environment(\.scenePhase) private var scenePhase
-    @State private var background = BackgroundKeeper()
+    @State private var background: BackgroundKeeper
+    @State private var router: NotificationRouter
+
+    init() {
+        let client = PiClient(deviceLabel: UIDevice.current.name, historyCache: FileHistoryCache())
+        let background = BackgroundKeeper()
+        let router = NotificationRouter(client: client, background: background)
+        // Vor dem Ende des Starts: Eine Mitteilung kann die App gerade erst
+        // geweckt haben (Antworten).
+        router.install()
+        _client = State(initialValue: client)
+        _background = State(initialValue: background)
+        _router = State(initialValue: router)
+    }
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environment(client)
+                .environment(router)
                 .onOpenURL { url in
                     // Ein gescannter QR-Code mit pirc://join öffnet die App direkt.
                     if let link = JoinLink(link: url.absoluteString) {
@@ -49,10 +63,16 @@ final class BackgroundKeeper {
     private var task: UIBackgroundTaskIdentifier = .invalid
     private var watcher: Task<Void, Never>?
 
-    func start(_ client: PiClient) {
+    /// So lange gilt pi nach einer Antwort aus einer Mitteilung als
+    /// arbeitend, auch wenn die Ankündigung das noch nicht sagt.
+    static let startGrace: Duration = .seconds(3)
+
+    /// `startingWork`: Gerade wurde ein Prompt gesendet; dranbleiben, auch
+    /// wenn pi noch nicht als arbeitend angekündigt ist.
+    func start(_ client: PiClient, startingWork: Bool = false) {
         stop()
         let initial = client.sessions.values.map(\.info)
-        guard client.state.isReady, BackgroundWatch.worthStaying(initial) else {
+        guard client.state.isReady, startingWork || BackgroundWatch.worthStaying(initial) else {
             client.disconnect()
             return
         }
@@ -62,13 +82,15 @@ final class BackgroundKeeper {
         }
         watcher = Task { [weak self] in
             var watch = BackgroundWatch(sessions: initial)
-            let deadline = ContinuousClock.now + Self.maxStay
+            let started = ContinuousClock.now
+            let deadline = started + Self.maxStay
             while ContinuousClock.now < deadline {
                 try? await Task.sleep(for: Self.pollInterval)
                 if Task.isCancelled { return }
                 let infos = client.sessions.values.map(\.info)
                 for alert in watch.alerts(for: infos) { Self.post(alert) }
-                if !client.state.isReady || !BackgroundWatch.worthStaying(infos) { break }
+                let grace = startingWork && ContinuousClock.now < started + Self.startGrace
+                if !client.state.isReady || !(grace || BackgroundWatch.worthStaying(infos)) { break }
             }
             if Task.isCancelled { return }
             self?.finish(client)
@@ -101,14 +123,97 @@ final class BackgroundKeeper {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
     }
 
-    private static func post(_ alert: BackgroundWatch.Alert) {
+    static func post(_ alert: BackgroundWatch.Alert) {
         let content = UNMutableNotificationContent()
         content.title = alert.title
         content.body = alert.body
         content.sound = .default
         content.threadIdentifier = alert.sessionID
         content.userInfo = ["session": alert.sessionID]
+        if alert.replyable { content.categoryIdentifier = NotificationRouter.replyCategory }
         let request = UNNotificationRequest(identifier: alert.identifier, content: content, trigger: nil)
         UNUserNotificationCenter.current().add(request) { _ in }
+    }
+}
+
+/// Was aus einer Mitteilung kommt: Tippen öffnet ihre Session
+/// (`pendingSession`, die Liste wechselt dorthin), "Antworten" schickt den
+/// Text als Prompt, auch wenn die App dafür erst aufwacht.
+@MainActor
+@Observable
+final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate {
+    static let replyCategory = "pi.reply"
+    static let replyAction = "pi.reply.send"
+    /// So lange darf das Senden einer Antwort samt Verbinden dauern.
+    static let replyTimeout: Duration = .seconds(20)
+
+    /// Die Session, die eine angetippte Mitteilung öffnen will.
+    var pendingSession: String?
+
+    private let client: PiClient
+    private let background: BackgroundKeeper
+
+    init(client: PiClient, background: BackgroundKeeper) {
+        self.client = client
+        self.background = background
+        super.init()
+    }
+
+    func install() {
+        let reply = UNTextInputNotificationAction(identifier: Self.replyAction, title: "Antworten", options: [],
+                                                  textInputButtonTitle: "Senden",
+                                                  textInputPlaceholder: "Nachricht an pi")
+        let category = UNNotificationCategory(identifier: Self.replyCategory, actions: [reply],
+                                              intentIdentifiers: [], options: [])
+        let center = UNUserNotificationCenter.current()
+        center.setNotificationCategories([category])
+        center.delegate = self
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                            didReceive response: UNNotificationResponse) async {
+        let content = response.notification.request.content
+        guard let session = content.userInfo["session"] as? String else { return }
+        let action = response.actionIdentifier
+        let text = (response as? UNTextInputNotificationResponse)?.userText
+        await handle(session: session, action: action, text: text)
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                            willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        // Im Vordergrund zeigt die App selbst, was passiert (Liste, Haptik).
+        []
+    }
+
+    private func handle(session: String, action: String, text: String?) async {
+        switch action {
+        case Self.replyAction:
+            let message = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            guard !message.isEmpty else { return }
+            await reply(message, to: session)
+        case UNNotificationDefaultActionIdentifier:
+            pendingSession = session
+        default:
+            break
+        }
+    }
+
+    private func reply(_ text: String, to session: String) async {
+        let task = UIApplication.shared.beginBackgroundTask(withName: "Antwort an pi")
+        defer { if task != .invalid { UIApplication.shared.endBackgroundTask(task) } }
+        client.connect()
+        do {
+            try await client.promptWhenConnected(text, to: session, timeout: Self.replyTimeout)
+        } catch {
+            BackgroundKeeper.post(BackgroundWatch.Alert(
+                sessionID: session, identifier: "reply-failed-\(UUID().uuidString)",
+                title: "Antwort nicht gesendet", body: error.localizedDescription, replyable: true))
+            return
+        }
+        // Im Hintergrund wie beim Verlassen der App dranbleiben und melden,
+        // wenn pi mit der Antwort fertig ist.
+        if UIApplication.shared.applicationState != .active {
+            background.start(client, startingWork: true)
+        }
     }
 }

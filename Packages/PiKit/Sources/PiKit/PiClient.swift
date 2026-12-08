@@ -96,6 +96,9 @@ public final class PiClient {
         AgentHost.collect(sessions.values.map(\.info) + launchers.values.map(\.info))
     }
     public private(set) var relayURL: URL?
+    /// Die letzte neue Notice einer schon bekannten Session (Turn fertig,
+    /// Fehler, Frage), für Haptik im Vordergrund; nil bis zur ersten.
+    public private(set) var latestNotice: NoticeEvent?
 
     public var isPaired: Bool { relayURL != nil }
     public var publicKeyText: String { key?.publicKeyText ?? "" }
@@ -449,6 +452,9 @@ public final class PiClient {
         s.endTask?.cancel()
         s.endTask = nil
         if s.info != info {
+            if let notice = info.notice, notice.number > (s.info.notice?.number ?? 0) {
+                latestNotice = NoticeEvent(sessionID: s.id, number: notice.number, kind: notice.kind)
+            }
             s.info = info
             if wanted.last == s.id { checkImages(s) }
         }

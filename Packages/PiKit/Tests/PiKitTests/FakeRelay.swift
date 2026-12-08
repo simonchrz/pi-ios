@@ -161,10 +161,26 @@ final class FakeRelay: WebSocketConnector, @unchecked Sendable {
         return s
     }
 
+    /// Die Notice der Test-Session: Nummer, Art, Text.
+    var notice: (UInt64, Pirc_V1alpha1_NoticeKind, String)?
+
+    /// Kündigt die Test-Session neu an (etwa mit einer neuen Notice).
+    func announceAgain() {
+        var u = Pirc_V1alpha1_SessionUpdated()
+        u.entry = entry(announcement(), ref)
+        let socket = lock.withLock { sockets.last }
+        socket?.push(frame(.sessionUpdated(u)))
+    }
+
     /// Die Ankündigung der Test-Session.
     func announcement() -> Pirc_V1alpha1_SessionAnnouncement {
         var a = Pirc_V1alpha1_SessionAnnouncement()
         a.name = "Test"
+        if let notice {
+            a.notice.number = notice.0
+            a.notice.kind = notice.1
+            a.notice.text = notice.2
+        }
         a.cwd = "/Users/simon/src/app"
         a.requests = ["prompt", "abort", "history_request", "list_models"] + extraRequests
         a.model.provider = "ollama"

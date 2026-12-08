@@ -111,3 +111,29 @@ private func eventually(_ what: String, _ condition: () -> Bool) async throws {
         first.disconnect()
     }
 }
+
+@MainActor
+@Suite struct NoticeEventTests {
+    let relayURL = URL(string: "ws://relay.test:8443/v1alpha1")!
+
+    @Test func newNoticeOfAKnownSessionIsReported() async throws {
+        let relay = FakeRelay()
+        relay.notice = (3, .finished, "alt")
+        let client = PiClient(store: MemoryStore(), connector: relay, deviceLabel: "test")
+        try client.pair(with: JoinLink(relay: relayURL, token: "tok"))
+        try await eventually("gelistet") { client.sessions.count == 1 }
+        // Was beim ersten Kennenlernen schon da war, zählt nicht.
+        #expect(client.latestNotice == nil)
+        let id = try #require(client.sortedSessions.first?.id)
+
+        relay.notice = (4, .question, "Weiter?")
+        relay.announceAgain()
+        try await eventually("gemeldet") { client.latestNotice == NoticeEvent(sessionID: id, number: 4, kind: .question) }
+
+        // Dieselbe Nummer noch einmal angekündigt: nichts Neues.
+        relay.announceAgain()
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(client.latestNotice?.number == 4)
+        client.disconnect()
+    }
+}

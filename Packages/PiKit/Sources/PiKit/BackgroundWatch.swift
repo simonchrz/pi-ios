@@ -11,6 +11,17 @@ public struct BackgroundWatch: Sendable {
         public var identifier: String
         public var title: String
         public var body: String
+        /// Ob man aus der Mitteilung antworten kann: nach einem Turn ja; eine
+        /// Frage beantwortet man in der App.
+        public var replyable: Bool
+
+        public init(sessionID: String, identifier: String, title: String, body: String, replyable: Bool) {
+            self.sessionID = sessionID
+            self.identifier = identifier
+            self.title = title
+            self.body = body
+            self.replyable = replyable
+        }
     }
 
     /// Die zuletzt gesehene Notice-Nummer je Session.
@@ -59,6 +70,6 @@ public struct BackgroundWatch: Sendable {
             fallback = "pi wartet auf eine Antwort."
         }
         return Alert(sessionID: s.id, identifier: "\(s.id)-\(notice.number)", title: title,
-                     body: notice.text.isEmpty ? fallback : notice.text)
+                     body: notice.text.isEmpty ? fallback : notice.text, replyable: notice.kind != .question)
     }
 }

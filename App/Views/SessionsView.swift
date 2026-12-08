@@ -4,6 +4,7 @@ import SwiftUI
 /// Die laufenden pi-Sessions und, daneben oder darüber, die geöffnete.
 struct SessionsView: View {
     @Environment(PiClient.self) private var client
+    @Environment(NotificationRouter.self) private var router
     @State private var selection: String?
     @State private var showSettings = false
     @State private var showNewAgent = false
@@ -109,7 +110,27 @@ struct SessionsView: View {
         .onChange(of: client.sessions.keys.sorted()) { _, ids in
             // Ist die geöffnete Session weg, zurück zur Liste.
             if let selection, !ids.contains(selection) { self.selection = nil }
+            openPending()
         }
+        // Eine angetippte Mitteilung öffnet ihre Session, sobald sie bekannt ist.
+        .onChange(of: router.pendingSession, initial: true) { _, _ in openPending() }
+        // Wird anderswo ein Turn fertig oder fragt pi, kurz spürbar machen;
+        // in der offenen Session sieht man es ohnehin.
+        .sensoryFeedback(trigger: client.latestNotice) { _, notice in
+            guard let notice, notice.sessionID != selection else { return nil }
+            let feedback: SensoryFeedback = switch notice.kind {
+            case .finished: .success
+            case .failed: .error
+            case .question: .warning
+            }
+            return feedback
+        }
+    }
+
+    private func openPending() {
+        guard let id = router.pendingSession, client.sessions[id] != nil else { return }
+        selection = id
+        router.pendingSession = nil
     }
 }
 

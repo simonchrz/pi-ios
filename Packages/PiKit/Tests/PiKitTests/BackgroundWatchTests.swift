@@ -50,6 +50,8 @@ import Testing
         ])
         #expect(alerts.map(\.title) == ["App fragt", "Web: Fehler"])
         #expect(alerts.map(\.body) == ["pi wartet auf eine Antwort.", "rate limit"])
+        // Antworten aus der Mitteilung nur nach einem Turn, nicht auf Fragen.
+        #expect(alerts.map(\.replyable) == [false, true])
         #expect(Set(alerts.map(\.identifier)).count == 2)
     }
 
