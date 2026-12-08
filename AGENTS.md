@@ -35,7 +35,12 @@ Voraussetzungen: Xcode 27.3, iOS 18+. Für `make proto` zusätzlich
   limitiert Framegrößen), Fragebögen beantworten.
 - Tool-Aufrufe im Verlauf als einklappbare Gruppen; lange Nachrichten und
 große eingefügte Texte werden zugeklappt dargestellt.
-- Zwischenablage einfügen (+-Menü) — nimmt Bild, Datei oder Text an.
+- Zwischenablage einfügen (+-Menü) — nimmt Bild, Datei oder Text an; ein
+  Chip, der nicht in einen Frame passt, geht als Textdatei mit.
+- Hintergrund: Arbeitet pi beim Wechsel in den Hintergrund, bleibt die
+  Verbindung bis zu 25 s offen; neue Notices (fertig, Fehler, Frage) werden
+  lokale Mitteilungen (`BackgroundWatch`, `BackgroundKeeper` in `PiApp.swift`).
+  Kein Push.
 - Relay-Verwaltung in den Einstellungen (nur wenn gekoppelt): wartende
   Rechner freigeben/ablehnen, Geräte umbenennen/entfernen, Token ausstellen.
 
