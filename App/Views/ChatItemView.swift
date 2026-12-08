@@ -271,15 +271,24 @@ struct ToolGroupView: View {
         }
     }
 
-    /// Die Dauer der Gruppe: längste Einzelaufruf, wenn alle fertig sind.
+    /// Die Dauer der Gruppe: vom ersten Aufruf bis zum letzten Ergebnis —
+    /// die Phasendauer inklusive der Denkpausen dazwischen. Nicht die
+    /// Länge des einzelnen schnellsten Befehls.
     private static func took(_ items: [ChatItem]) -> String {
-        var total: UInt32 = 0
+        var start: Date?
+        var finish: Date?
         for item in items {
-            if case .tool(_, _, _, let outcome) = item.content, let outcome, let ms = outcome.durationMs {
-                total = max(total, ms)
+            var end = item.at
+            if case .tool(_, _, _, let outcome) = item.content,
+               let outcome, let ms = outcome.durationMs {
+                end = item.at.addingTimeInterval(Double(ms) / 1000)
             }
+            if start == nil || item.at < start! { start = item.at }
+            if finish == nil || end > finish! { finish = end }
         }
-        return ToolView.took(total)
+        guard let start, let finish else { return "" }
+        let ms = max(0, Int((finish.timeIntervalSince(start) * 1000).rounded()))
+        return ToolView.took(UInt32(clamping: ms))
     }
 }
 
