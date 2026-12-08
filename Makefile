@@ -2,7 +2,6 @@
 
 IPHONE = 00008160-0002238122700036
 TEAM = Q6W6298W5W
-APP = $(shell find $(HOME)/Library/Developer/Xcode/DerivedData -maxdepth 5 -path '*PiApp*/Build/Products/Debug-iphoneos/pi.app' 2>/dev/null | head -1)
 
 all: generate
 
@@ -22,11 +21,17 @@ open:
 test:
 	cd Packages/PiKit && swift test
 
-# Auf dem iPhone bauen und installieren
+# Auf dem iPhone bauen und installieren. Der Pfad der .app kommt aus den
+# Build-Einstellungen und wird erst nach dem Build bestimmt: make expandiert
+# ein Rezept vor dem ersten Befehl, ein $(shell find …) fände den alten Build.
 run:
 	xcodebuild build -project PiApp.xcodeproj -scheme PiApp \
 	  -destination "id=$(IPHONE)" DEVELOPMENT_TEAM=$(TEAM) -allowProvisioningUpdates
-	xcrun devicectl device install app --device $(IPHONE) $(APP)
+	app=$$(xcodebuild -showBuildSettings -project PiApp.xcodeproj -scheme PiApp \
+	    -destination "id=$(IPHONE)" DEVELOPMENT_TEAM=$(TEAM) 2>/dev/null \
+	  | awk '/^ *TARGET_BUILD_DIR = / { sub(/^[^=]*= /, ""); d = $$0 } /^ *WRAPPER_NAME = / { sub(/^[^=]*= /, ""); w = $$0 } END { print d "/" w }') \
+	  && test -d "$$app" \
+	  && xcrun devicectl device install app --device $(IPHONE) "$$app"
 
 clean:
 	rm -rf PiApp.xcodeproj
