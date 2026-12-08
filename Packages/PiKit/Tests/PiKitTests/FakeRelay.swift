@@ -94,6 +94,20 @@ final class FakeRelay: WebSocketConnector, @unchecked Sendable {
     var launchedTo: [String] = []
     /// Ob sich der gestartete pi meldet; false: er bleibt stumm.
     var launchAnnounces = true
+    /// Der gespeicherte Verlauf der Session; Prompts hängen an.
+    var conversation: [Pirc_V1alpha1_ConversationItem] = {
+        var u = Pirc_V1alpha1_UserMessage()
+        u.text = "erste Frage"
+        var it = Pirc_V1alpha1_ConversationItem()
+        it.entryID = "e1"
+        it.turnID = "e1"
+        it.body = .userMessage(u)
+        return [it]
+    }()
+    /// after_entry_id jedes HistoryRequest ("" ohne).
+    var historyAfter: [String] = []
+    /// Nach jedem Prompt den Turn mit WorkingChanged(false) beenden.
+    var finishTurns = false
     var renames: [String] = []
     /// Weitere Requests, die die Session annimmt.
     var extraRequests: [String] = []
@@ -364,15 +378,15 @@ final class FakeRelay: WebSocketConnector, @unchecked Sendable {
                 acc.requestID = rn.requestID
                 reply(.accepted(acc))
             case .historyRequest(let h):
-                var u = Pirc_V1alpha1_UserMessage()
-                u.text = "erste Frage"
-                var it = Pirc_V1alpha1_ConversationItem()
-                it.entryID = "e1"
-                it.turnID = "e1"
-                it.body = .userMessage(u)
+                historyAfter.append(h.afterEntryID)
                 var hist = Pirc_V1alpha1_History()
                 hist.requestID = h.requestID
-                hist.items = [it]
+                if !h.afterEntryID.isEmpty, let at = conversation.lastIndex(where: { $0.entryID == h.afterEntryID }) {
+                    hist.items = Array(conversation[(at + 1)...])
+                    hist.fromEntry = true
+                } else {
+                    hist.items = conversation
+                }
                 hist.seq = seq
                 var reply = Pirc_V1alpha1_SessionMessage()
                 reply.body = .history(hist)
@@ -399,15 +413,25 @@ final class FakeRelay: WebSocketConnector, @unchecked Sendable {
                 u.text = p.text
                 u.requestID = p.requestID
                 var it = Pirc_V1alpha1_ConversationItem()
-                it.entryID = "e2"
-                it.turnID = "e2"
+                it.entryID = "e\(conversation.count + 1)"
+                it.turnID = it.entryID
                 it.body = .userMessage(u)
+                conversation.append(it)
                 var ev = Pirc_V1alpha1_SessionEvent()
                 ev.seq = seq
                 ev.body = .item(it)
                 var evMsg = Pirc_V1alpha1_SessionMessage()
                 evMsg.body = .event(ev)
                 socket.push(routed(evMsg))
+                if finishTurns {
+                    seq += 1
+                    var done = Pirc_V1alpha1_SessionEvent()
+                    done.seq = seq
+                    done.workingChanged.working = false
+                    var doneMsg = Pirc_V1alpha1_SessionMessage()
+                    doneMsg.body = .event(done)
+                    socket.push(routed(doneMsg))
+                }
                 var acc = Pirc_V1alpha1_Accepted()
                 acc.requestID = p.requestID
                 var accMsg = Pirc_V1alpha1_SessionMessage()

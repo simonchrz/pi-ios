@@ -53,6 +53,9 @@ public final class SessionState: Identifiable {
     /// Events, die kamen, während die History geholt wurde.
     @ObservationIgnored var buffered: [SessionEvent]?
     @ObservationIgnored var historyID: String?
+    /// Der Verlauf, wie er gespeichert ist (HistoryCache); nil, solange
+    /// keiner geladen oder geholt wurde.
+    @ObservationIgnored var cachedHistory: History?
     @ObservationIgnored var endTask: Task<Void, Never>?
 
     init(info: SessionInfo, ref: SessionRef) {
@@ -131,6 +134,15 @@ public final class PiClient {
 
     private let store: SecretStore
     private let connector: WebSocketConnector
+    private let historyCache: HistoryCache
+    /// Schreiben und Löschen im HistoryCache, der Reihe nach und abseits des
+    /// Main Threads: ein älterer Stand überschreibt nie einen neueren.
+    private let historyWrites: AsyncStream<HistoryWrite>.Continuation
+
+    enum HistoryWrite: Sendable {
+        case store(Data, session: String)
+        case removeAll
+    }
     private let deviceLabel: String
     private let software: String
     private var key: DeviceKey?
@@ -165,9 +177,23 @@ public final class PiClient {
         static let relay = "relay"
     }
 
+    /// `historyCache`: wo Verläufe zwischen App-Starts liegen; ohne Angabe
+    /// nur im Speicher.
     public init(store: SecretStore = KeychainStore(), connector: WebSocketConnector = URLSessionConnector(),
-                deviceLabel: String, software: String = "pi-ios/0.1.0") {
+                deviceLabel: String, software: String = "pi-ios/0.1.0",
+                historyCache: HistoryCache = MemoryHistoryCache()) {
         self.store = store
+        self.historyCache = historyCache
+        let (writes, continuation) = AsyncStream.makeStream(of: HistoryWrite.self)
+        historyWrites = continuation
+        Task.detached(priority: .utility) {
+            for await write in writes {
+                switch write {
+                case .store(let data, let session): historyCache.store(data, session: session)
+                case .removeAll: historyCache.removeAll()
+                }
+            }
+        }
         self.connector = connector
         self.deviceLabel = deviceLabel
         self.software = software
@@ -213,6 +239,7 @@ public final class PiClient {
         reset()
         try? store.delete(Names.relay)
         try? store.delete(Names.key)
+        historyWrites.yield(.removeAll)
         key = nil
         relayURL = nil
         connection = nil
@@ -405,6 +432,7 @@ public final class PiClient {
             s.lastSeq = nil
             s.buffered = nil
             s.historyID = nil
+            s.cachedHistory = nil
             s.commands = nil
             s.commandsFor = nil
             if wanted.contains(s.id) { attach(s) }
@@ -505,6 +533,14 @@ public final class PiClient {
     private func fetchHistory(_ s: SessionState) {
         guard s.historyID == nil else { return }
         if s.buffered == nil { s.buffered = [] }
+        let key = s.ref.sessionID
+        // Beim ersten Öffnen den gespeicherten Verlauf zeigen; geholt wird
+        // dann nur, was danach kam.
+        if s.chat.items.isEmpty, s.cachedHistory == nil, !key.isEmpty,
+           let data = historyCache.load(session: key), let cached = try? History(serializedBytes: data) {
+            s.chat.apply(history: cached, after: nil)
+            s.cachedHistory = cached
+        }
         s.chat.loading = true
         let requestID = UUID().uuidString
         s.historyID = requestID
@@ -525,10 +561,20 @@ public final class PiClient {
             }
             s.chat.apply(history: history, after: after)
             s.lastSeq = history.seq
+            if !key.isEmpty, let merged = HistoryMerge.merge(cached: s.cachedHistory, reply: history, after: after) {
+                s.cachedHistory = merged
+                saveHistory(merged, session: key)
+            }
             let later = s.buffered ?? []
             s.buffered = nil
             for ev in later { apply(ev, to: s) }
         }
+    }
+
+    /// Schreibt den Verlauf abseits des Main Threads.
+    private func saveHistory(_ history: History, session key: String) {
+        guard let data: Data = try? history.serializedBytes() else { return }
+        historyWrites.yield(.store(data, session: key))
     }
 
     private func onRouted(_ ref: SessionRef, _ payload: Data) {
@@ -565,6 +611,9 @@ public final class PiClient {
         switch ev.body {
         case .item(let item):
             s.chat.apply(item)
+            // Der gespeicherte Verlauf wächst mit: so passt er beim nächsten
+            // Nachholen (after_entry_id) wieder zum Chat.
+            s.cachedHistory?.items.append(item)
         case .assistantDelta(let d):
             s.chat.apply(delta: d, at: at)
         case .toolProgress(let p):
@@ -579,6 +628,12 @@ public final class PiClient {
         case .workingChanged(let w):
             // Kommt vor der neuen Ankündigung: sofort zeigen.
             s.info.working = w.working
+            // Turn vorbei: jetzt speichern, nicht bei jedem Eintrag.
+            if !w.working, let h = s.cachedHistory, !s.ref.sessionID.isEmpty {
+                let trimmed = HistoryMerge.trimmed(h)
+                s.cachedHistory = trimmed
+                saveHistory(trimmed, session: s.ref.sessionID)
+            }
         default:
             break
         }

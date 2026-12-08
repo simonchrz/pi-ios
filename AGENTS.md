@@ -41,6 +41,10 @@ große eingefügte Texte werden zugeklappt dargestellt.
   Verbindung bis zu 25 s offen; neue Notices (fertig, Fehler, Frage) werden
   lokale Mitteilungen (`BackgroundWatch`, `BackgroundKeeper` in `PiApp.swift`).
   Kein Push.
+- Verlauf zwischen App-Starts: `FileHistoryCache` (Caches/history, je
+  pi-Session-ID ein History-Protobuf). Beim Öffnen sofort gezeigt, dann nur
+  `after_entry_id` nachgeholt; gespeichert nach jeder History-Antwort und am
+  Turn-Ende. Tests nutzen `MemoryHistoryCache` (Default von `PiClient`).
 - Relay-Verwaltung in den Einstellungen (nur wenn gekoppelt): wartende
   Rechner freigeben/ablehnen, Geräte umbenennen/entfernen, Token ausstellen.
 

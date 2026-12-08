@@ -5,7 +5,7 @@ import UserNotifications
 
 @main
 struct PiApp: App {
-    @State private var client = PiClient(deviceLabel: UIDevice.current.name)
+    @State private var client = PiClient(deviceLabel: UIDevice.current.name, historyCache: FileHistoryCache())
     @Environment(\.scenePhase) private var scenePhase
     @State private var background = BackgroundKeeper()
 
