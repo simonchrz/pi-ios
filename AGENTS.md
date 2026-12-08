@@ -53,7 +53,9 @@ große eingefügte Texte werden zugeklappt dargestellt.
   der ignorierten `Makefile.local` (Vorlage `Makefile.local.example`), nie im Repo.
 - `make test`/`make run` nehmen Xcode-beta (27.3), wenn es installiert ist;
   `xcode-select` nicht umstellen.
-- Tests: `make test`; vor jedem Commit mindestens einmal.
+- Tests: `make test`; vor jedem Commit mindestens einmal. CI
+  (`.github/workflows/ci.yml`) läuft die PiKit-Tests und baut die App für
+  den Simulator, mit dem neuesten Xcode des Runners.
 - Neue Frames erst gegen `Proto/` prüfen, dann `make proto`; der Relay
   antwortet auf unbekannte Frames mit `internal`.
 

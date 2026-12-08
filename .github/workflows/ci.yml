@@ -1,0 +1,45 @@
+# Tests des Kerns und ein Build der App bei jedem Push auf main und jedem PR.
+# Signing braucht es dafür nicht: gebaut wird für den Simulator.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pikit:
+    name: PiKit-Tests
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      # Lokal wird mit Xcode 27.3 (Beta) gebaut: das neueste Xcode des Runners
+      # kommt dem am nächsten.
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest
+      - run: xcodebuild -version && swift --version
+      - name: swift test
+        working-directory: Packages/PiKit
+        run: swift test
+
+  app:
+    name: App-Build (Simulator)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest
+      - name: xcodebuild
+        run: |
+          set -o pipefail
+          xcodebuild build -project PiApp.xcodeproj -scheme PiApp \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO | tail -50
