@@ -17,6 +17,7 @@
 		477A97D091EE9E4536CE89F6 /* ModelPickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72202E9C56FB9622A26DBD60 /* ModelPickerView.swift */; };
 		4D9D7BF3BA1CF37969C68328 /* PiApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA2CC6C8E46FBB7A78B43D43 /* PiApp.swift */; };
 		6A60694BD684A44E2123A63F /* ChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 238DB4601A7B8D7F10822BAC /* ChatView.swift */; };
+		6D5A77431A42474C9B61741C /* MarkdownRenderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFAEF3AD43B4D5E3FC742F82 /* MarkdownRenderTests.swift */; };
 		7ACF02FAE6C4EDE00B7D2F96 /* ShareViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = FBA976D369A4DF9D6953EE55 /* ShareViewController.swift */; };
 		7C57E28F74DA3A05A4F09925 /* QuestionCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A9A2B756BD0DAC7B8266603 /* QuestionCard.swift */; };
 		841D3C381F53E5C9BDBE8177 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 00926586F63BA9822452DF65 /* SettingsView.swift */; };
@@ -27,12 +28,21 @@
 		AC5AC34A8F010535EE81EE08 /* FolderBrowser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 025DA5289CE237E59AA75817 /* FolderBrowser.swift */; };
 		C7016EF8CFA760FC5E8E3DB9 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = BB62F5CCFCCF592E38885480 /* Assets.xcassets */; };
 		DC19457DF7A306545B39DEA6 /* ShareView.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7674CB4740B4FA9F8E32191 /* ShareView.swift */; };
+		DF14F3476C8C2372DBA06722 /* QuickActionRouter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 93522FE08239377CB0F10E4D /* QuickActionRouter.swift */; };
 		E2320D9B163D6BE02020FD66 /* RelayAdminView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D9A15AE6B688BEBC2D5CEDC /* RelayAdminView.swift */; };
 		E3189086ACDACAFDDC0C63C7 /* ChatTranscript.swift in Sources */ = {isa = PBXBuildFile; fileRef = 516AEF84AE84F1B4E3FEB675 /* ChatTranscript.swift */; };
 		E4FA8EFDA389DE599BC99F41 /* NewAgentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23B5C8B3646A3EA851224440 /* NewAgentView.swift */; };
+		E8B603C191C0A00391E9A53C /* ContextViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5D9F01A4AFA7A70C7488DAD /* ContextViews.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
+		34BBF8812CC5BACCCCA6A611 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = DFF80F1251013FDE90E026CF /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 42BE788F11D64D797FBD5DBA;
+			remoteInfo = PiApp;
+		};
 		C6F132D723DB1C939E33191D /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = DFF80F1251013FDE90E026CF /* Project object */;
@@ -59,6 +69,7 @@
 /* Begin PBXFileReference section */
 		00926586F63BA9822452DF65 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		025DA5289CE237E59AA75817 /* FolderBrowser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderBrowser.swift; sourceTree = "<group>"; };
+		03F32155ADBE82259A400FE5 /* PiAppTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = PiAppTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		0675F6819538B3568AF82530 /* PiApp.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = PiApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		0F09C97E00F5EA6817068998 /* PairView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairView.swift; sourceTree = "<group>"; };
 		232F9450E839621FBDF96B37 /* ShareExtension.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = ShareExtension.entitlements; sourceTree = "<group>"; };
@@ -77,9 +88,12 @@
 		80C54A616A11F285DFC0A088 /* ChatItemView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatItemView.swift; sourceTree = "<group>"; };
 		8B7295644EAC988FA30056D6 /* SessionSheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionSheets.swift; sourceTree = "<group>"; };
 		8F642FD476BA7F026077FED4 /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
+		93522FE08239377CB0F10E4D /* QuickActionRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickActionRouter.swift; sourceTree = "<group>"; };
 		9BEF876C062085A2C4BFF75D /* Composer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Composer.swift; sourceTree = "<group>"; };
 		AA1B7B9CA9DC23D051A2EF90 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		AFAEF3AD43B4D5E3FC742F82 /* MarkdownRenderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownRenderTests.swift; sourceTree = "<group>"; };
 		BB62F5CCFCCF592E38885480 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		C5D9F01A4AFA7A70C7488DAD /* ContextViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ContextViews.swift; sourceTree = "<group>"; };
 		C615A48D3FF396BD5FF82B31 /* PiKit */ = {isa = PBXFileReference; lastKnownFileType = folder; name = PiKit; path = Packages/PiKit; sourceTree = SOURCE_ROOT; };
 		E7674CB4740B4FA9F8E32191 /* ShareView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareView.swift; sourceTree = "<group>"; };
 		EA2CC6C8E46FBB7A78B43D43 /* PiApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PiApp.swift; sourceTree = "<group>"; };
@@ -114,6 +128,7 @@
 				516AEF84AE84F1B4E3FEB675 /* ChatTranscript.swift */,
 				238DB4601A7B8D7F10822BAC /* ChatView.swift */,
 				9BEF876C062085A2C4BFF75D /* Composer.swift */,
+				C5D9F01A4AFA7A70C7488DAD /* ContextViews.swift */,
 				025DA5289CE237E59AA75817 /* FolderBrowser.swift */,
 				25A738FE14095E4B8A8E25BC /* MarkdownText.swift */,
 				72202E9C56FB9622A26DBD60 /* ModelPickerView.swift */,
@@ -137,6 +152,7 @@
 				AA1B7B9CA9DC23D051A2EF90 /* Info.plist */,
 				3E9FC1CA9A23296E46F044CA /* PiApp.entitlements */,
 				EA2CC6C8E46FBB7A78B43D43 /* PiApp.swift */,
+				93522FE08239377CB0F10E4D /* QuickActionRouter.swift */,
 				1A59230FCB7BDECF117E88D0 /* Views */,
 			);
 			path = App;
@@ -165,6 +181,7 @@
 			isa = PBXGroup;
 			children = (
 				3EA73C5224C74ACE25D6E648 /* App */,
+				D6514954841D42D6ABF1DC33 /* AppTests */,
 				FF4EB9EE7A25108AAE396A61 /* Config */,
 				AC08CBBDC6E0F4318FEF1866 /* Packages */,
 				A20B50E6B991DF6A43177833 /* ShareExtension */,
@@ -172,10 +189,19 @@
 			);
 			sourceTree = "<group>";
 		};
+		D6514954841D42D6ABF1DC33 /* AppTests */ = {
+			isa = PBXGroup;
+			children = (
+				AFAEF3AD43B4D5E3FC742F82 /* MarkdownRenderTests.swift */,
+			);
+			path = AppTests;
+			sourceTree = "<group>";
+		};
 		E13A7BE5F6631B9BAA34B716 /* Products */ = {
 			isa = PBXGroup;
 			children = (
 				0675F6819538B3568AF82530 /* PiApp.app */,
+				03F32155ADBE82259A400FE5 /* PiAppTests.xctest */,
 				37F55A0214756C2EA3215087 /* ShareExtension.appex */,
 			);
 			name = Products;
@@ -192,6 +218,24 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
+		0FE78C5E3324EBFFBB10F09D /* PiAppTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D14EA092413091786220DE40 /* Build configuration list for PBXNativeTarget "PiAppTests" */;
+			buildPhases = (
+				D4E66F3C4AFEAF781F4E325F /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				3B784781EA6D7E55E8756DA5 /* PBXTargetDependency */,
+			);
+			name = PiAppTests;
+			packageProductDependencies = (
+			);
+			productName = PiAppTests;
+			productReference = 03F32155ADBE82259A400FE5 /* PiAppTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
 		42BE788F11D64D797FBD5DBA /* PiApp */ = {
 			isa = PBXNativeTarget;
 			buildConfigurationList = A0B032ECBE4C2EEA4CE5BC83 /* Build configuration list for PBXNativeTarget "PiApp" */;
@@ -242,6 +286,10 @@
 				BuildIndependentTargetsInParallel = YES;
 				LastUpgradeCheck = 2730;
 				TargetAttributes = {
+					0FE78C5E3324EBFFBB10F09D = {
+						DevelopmentTeam = "";
+						ProvisioningStyle = Automatic;
+					};
 					42BE788F11D64D797FBD5DBA = {
 						DevelopmentTeam = "";
 						ProvisioningStyle = Automatic;
@@ -270,6 +318,7 @@
 			projectRoot = "";
 			targets = (
 				42BE788F11D64D797FBD5DBA /* PiApp */,
+				0FE78C5E3324EBFFBB10F09D /* PiAppTests */,
 				C3E01E6AAF48EDD6503581F7 /* ShareExtension */,
 			);
 		};
@@ -304,6 +353,7 @@
 				E3189086ACDACAFDDC0C63C7 /* ChatTranscript.swift in Sources */,
 				6A60694BD684A44E2123A63F /* ChatView.swift in Sources */,
 				2D39A367C94B9DC43DC797D1 /* Composer.swift in Sources */,
+				E8B603C191C0A00391E9A53C /* ContextViews.swift in Sources */,
 				AC5AC34A8F010535EE81EE08 /* FolderBrowser.swift in Sources */,
 				05EADD523B9A89AC34411962 /* MarkdownText.swift in Sources */,
 				477A97D091EE9E4536CE89F6 /* ModelPickerView.swift in Sources */,
@@ -311,6 +361,7 @@
 				93F280D78A3AD64819406D20 /* PairView.swift in Sources */,
 				4D9D7BF3BA1CF37969C68328 /* PiApp.swift in Sources */,
 				7C57E28F74DA3A05A4F09925 /* QuestionCard.swift in Sources */,
+				DF14F3476C8C2372DBA06722 /* QuickActionRouter.swift in Sources */,
 				E2320D9B163D6BE02020FD66 /* RelayAdminView.swift in Sources */,
 				1968B5B3AC8542EBB163FE0D /* RevealingText.swift in Sources */,
 				948C6A652917E02F63A96912 /* RootView.swift in Sources */,
@@ -320,9 +371,22 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		D4E66F3C4AFEAF781F4E325F /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				6D5A77431A42474C9B61741C /* MarkdownRenderTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
+		3B784781EA6D7E55E8756DA5 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = 42BE788F11D64D797FBD5DBA /* PiApp */;
+			targetProxy = 34BBF8812CC5BACCCCA6A611 /* PBXContainerItemProxy */;
+		};
 		4852935F20A088FED8AA24B6 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			target = C3E01E6AAF48EDD6503581F7 /* ShareExtension */;
@@ -331,6 +395,40 @@
 /* End PBXTargetDependency section */
 
 /* Begin XCBuildConfiguration section */
+		2176C9633396D2EB87F7FC48 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "de.simonchrz.pi-ios.tests";
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/pi.app/pi";
+			};
+			name = Release;
+		};
+		4B69752BD962C2252ED10305 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = "de.simonchrz.pi-ios.tests";
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/pi.app/pi";
+			};
+			name = Debug;
+		};
 		5BC299987675850FF57293EA /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -573,6 +671,15 @@
 			buildConfigurations = (
 				CEAD5121909E6F94FB59CEBA /* Debug */,
 				AA56EBCC6DAD43203654F3D0 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		D14EA092413091786220DE40 /* Build configuration list for PBXNativeTarget "PiAppTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				4B69752BD962C2252ED10305 /* Debug */,
+				2176C9633396D2EB87F7FC48 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
