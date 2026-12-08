@@ -85,7 +85,11 @@ struct ChatView: View {
         .scrollPosition($position)
         .defaultScrollAnchor(.bottom, for: .initialOffset)
         .onScrollGeometryChange(for: Bool.self) { geo in
-            geo.visibleRect.maxY >= geo.contentSize.height + geo.contentInsets.bottom - 48
+            // Der contentInsets-Term muss fort: Sobald die Tastatur offen
+            // ist, schiebt SwiftUI einen unteren Insets nach, und die
+            // Bedingung wäre nicht erreichbar — der Knopf stünde dann
+            // fälschlich über dem Ende, obwohl man ganz unten ist.
+            geo.visibleRect.maxY >= geo.contentSize.height - 48
         } action: { _, bottom in
             atBottom = bottom
             // Nur was Simon selbst scrollt, entscheidet übers Folgen;
