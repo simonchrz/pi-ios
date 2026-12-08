@@ -56,10 +56,13 @@ import Testing
         f.phaseChanged(to: .user)
         f.bottomChanged(false)
         f.phaseChanged(to: .idle)
-        #expect(f.itemCountChanged(to: 5) == .toEnd)
+        let s1 = f.itemCountChanged(to: 5)
+        #expect(s1 == .toEnd)
         #expect(f.following)
-        #expect(f.loadingChanged(loading: true) == .stay)
-        #expect(f.loadingChanged(loading: false) == .toEnd)
+        let s2 = f.loadingChanged(loading: true)
+        #expect(s2 == .stay)
+        let s3 = f.loadingChanged(loading: false)
+        #expect(s3 == .toEnd)
         #expect(!f.initialLoad)
     }
 
@@ -69,18 +72,23 @@ import Testing
         f.phaseChanged(to: .user)
         f.bottomChanged(false)
         f.phaseChanged(to: .idle)
-        #expect(f.itemCountChanged(to: 6) == .stay)
-        #expect(f.loadingChanged(loading: false) == .stay)
-        #expect(f.itemCountChanged(to: 0) == .stay)
+        let s4 = f.itemCountChanged(to: 6)
+        #expect(s4 == .stay)
+        let s5 = f.loadingChanged(loading: false)
+        #expect(s5 == .stay)
+        let s6 = f.itemCountChanged(to: 0)
+        #expect(s6 == .stay)
     }
 
     @Test func eigenerPromptHoltAnsEnde() {
         var f = ChatFollow()
         _ = f.loadingChanged(loading: false)
         f.jumped()
-        #expect(f.lastItemChanged(isUser: false) == .stay)
+        let s7 = f.lastItemChanged(isUser: false)
+        #expect(s7 == .stay)
         #expect(!f.following)
-        #expect(f.lastItemChanged(isUser: true) == .toEndAnimated)
+        let s8 = f.lastItemChanged(isUser: true)
+        #expect(s8 == .toEndAnimated)
         #expect(f.following)
     }
 
@@ -88,7 +96,8 @@ import Testing
         var f = ChatFollow()
         f.jumped()
         #expect(f.contentResized() == .stay)
-        #expect(f.jumpToEnd() == .toEndAnimated)
+        let s9 = f.jumpToEnd()
+        #expect(s9 == .toEndAnimated)
         #expect(f.contentResized() == .toEndAnimated)
     }
 }

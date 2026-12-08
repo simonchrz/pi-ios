@@ -7,18 +7,22 @@ import Testing
 
     @Test func langerTextAusDerZwischenablageWirdChip() {
         var d = ComposerDraft(text: "Hallo")
-        #expect(d.paste(long))
+        let first = d.paste(long)
+        #expect(first)
         #expect(d.chip == long)
         #expect(d.text == "Hallo")
-        #expect(d.paste(long))
+        let second = d.paste(long)
+        #expect(second)
         #expect(d.chip == long + "\n\n" + long)
     }
 
     @Test func kurzerTextWirdAngehängt() {
         var d = ComposerDraft(text: "Hallo")
-        #expect(d.paste("Welt"))
+        let short = d.paste("Welt")
+        #expect(short)
         #expect(d.text == "Hallo\nWelt")
-        #expect(!d.paste("  \n"))
+        let blank = d.paste("  \n")
+        #expect(!blank)
     }
 
     @Test func insFeldGeklebtesWandertInDenChip() {
@@ -30,16 +34,22 @@ import Testing
 
     @Test func höchstensZehnBilder() {
         var d = ComposerDraft()
-        for _ in 0..<ComposerDraft.maxImages { #expect(d.addImage(.init(data: Data([1])))) }
-        #expect(!d.addImage(.init(data: Data([1]))))
+        for _ in 0..<ComposerDraft.maxImages {
+            let added = d.addImage(.init(data: Data([1])))
+            #expect(added)
+        }
+        let eleventh = d.addImage(.init(data: Data([1])))
+        #expect(!eleventh)
         #expect(d.roomForImages == 0)
     }
 
     @Test func dateienZusammenHöchstensLimit() {
         var d = ComposerDraft()
         let big = Data(count: ComposerLogic.maxFileBytes - 1)
-        #expect(d.addFile(.init(name: "a", mimeType: "", data: big)))
-        #expect(!d.addFile(.init(name: "b", mimeType: "", data: Data(count: 2))))
+        let first = d.addFile(.init(name: "a", mimeType: "", data: big))
+        #expect(first)
+        let second = d.addFile(.init(name: "b", mimeType: "", data: Data(count: 2)))
+        #expect(!second)
         #expect(d.files.count == 1)
     }
 
@@ -61,7 +71,8 @@ import Testing
         d.chip = "Neuer Chip"
         let newImage = ComposerDraft.Image(data: Data([3]))
         d.addImage(newImage)
-        #expect(d.restore(sent, typed: "Frage") == nil)
+        let restored = d.restore(sent, typed: "Frage")
+        #expect(restored == nil)
         #expect(d.text == "Neu")
         #expect(d.chip == "Log\n\nNeuer Chip")
         #expect(d.images == [newImage])
