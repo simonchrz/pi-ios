@@ -125,11 +125,16 @@ public enum SyntaxHighlighter {
         let expression: NSRegularExpression?
     }
 
+    /// Gebaut wird unter dem Lock: Zwei gleichzeitige Aufrufe bekommen
+    /// denselben Ausdruck, statt dass einer den anderen überschreibt.
     static func expression(for family: String) -> NSRegularExpression? {
-        if let hit = cache.withLock({ $0[family] }) { return hit.expression }
-        let built = Compiled(expression: try? NSRegularExpression(pattern: pattern(for: family)))
-        cache.withLock { $0[family] = built }
-        return built.expression
+        let compiled: Compiled = cache.withLock { cache in
+            if let hit = cache[family] { return hit }
+            let built = Compiled(expression: try? NSRegularExpression(pattern: pattern(for: family)))
+            cache[family] = built
+            return built
+        }
+        return compiled.expression
     }
 
     static func pattern(for family: String) -> String {
