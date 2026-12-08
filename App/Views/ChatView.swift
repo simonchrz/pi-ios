@@ -35,6 +35,9 @@ struct ChatView: View {
     @State private var questionsHeight: CGFloat = 0
     /// Höchste Höhe des Fragebereichs, danach scrollt er selbst.
     static let questionMaxHeight: CGFloat = 340
+    /// Suchsheet und Sprungziel für den Highlight-Rahmen.
+    @State private var showSearch = false
+    @State private var jumpID: String?
     @FocusState private var focus: ChatFocus?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -42,7 +45,12 @@ struct ChatView: View {
 
     var body: some View {
         if let session {
-            content(session)
+            ScrollViewReader { proxy in
+                content(session)
+                    .onChange(of: jumpID) { _, id in
+                        jump(to: id, proxy: proxy)
+                    }
+            }
         } else {
             ContentUnavailableView("Session beendet", systemImage: "xmark.circle")
         }
@@ -59,16 +67,23 @@ struct ChatView: View {
                         .frame(maxWidth: .infinity)
                 }
                 ForEach(rows(of: session.chat.items, working: info.working)) { row in
-                    switch row {
-                    case .item(let item):
-                        if case .user(let text, _, _, _) = item.content {
-                            ChatItemView(item: item).equatable()
-                                .contextMenu { userMenu(item, text: text, info: info) }
-                        } else {
-                            ChatItemView(item: item).equatable()
+                    Group {
+                        switch row {
+                        case .item(let item):
+                            if case .user(let text, _, _, _) = item.content {
+                                ChatItemView(item: item).equatable()
+                                    .contextMenu { userMenu(item, text: text, info: info) }
+                            } else {
+                                ChatItemView(item: item).equatable()
+                            }
+                        case .toolGroup(let items):
+                            ToolGroupView(items: items)
                         }
-                    case .toolGroup(let items):
-                        ToolGroupView(items: items)
+                    }
+                    .background {
+                        if jumpID == row.id {
+                            Color.yellow.opacity(0.15)
+                        }
                     }
                 }
                 if info.working, !(session.chat.items.last.map(isStreaming) ?? false) {
@@ -249,6 +264,13 @@ struct ChatView: View {
                     Text(headerLine(info)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    showSearch = true
+                } label: {
+                    Image(systemName: "magnifyingglass")
+                }
+            }
             ToolbarItem(placement: .topBarTrailing) { actions(info) }
         }
         .animation(.default, value: info.compacting)
@@ -266,6 +288,12 @@ struct ChatView: View {
         }
         .sheet(isPresented: $showModels) {
             NavigationStack { ModelPickerView(sessionID: sessionID) }
+        }
+        .sheet(isPresented: $showSearch) {
+            ChatSearchSheet(items: session.chat.items) { itemID in
+                showSearch = false
+                jumpID = rowID(for: itemID, working: session.info.working) ?? itemID
+            }
         }
         .sheet(item: $sheet) { which in
             NavigationStack {
@@ -355,6 +383,36 @@ struct ChatView: View {
         } label: {
             Image(systemName: "ellipsis.circle")
         }
+    }
+
+    /// Sprung zu einem Suchtreffer; der Highlight-Rahmen verfärbt sich
+    /// nach zwei Sekunden zurück.
+    private func jump(to id: String?, proxy: ScrollViewProxy) {
+        guard let id else { return }
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) {
+            proxy.scrollTo(id, anchor: .center)
+        }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2))
+            if jumpID == id { jumpID = nil }
+        }
+    }
+
+    /// Die Zeilen-ID, in der der Eintrag steckt — Gruppen zählen als ihre
+    /// Anfangszeile.
+    private func rowID(for itemID: String, working: Bool) -> String? {
+        guard let session else { return nil }
+        for row in rows(of: session.chat.items, working: working) {
+            switch row {
+            case .item(let item) where item.id == itemID:
+                return row.id
+            case .toolGroup(let group) where group.contains(where: { $0.id == itemID }):
+                return row.id
+            default:
+                continue
+            }
+        }
+        return nil
     }
 
     private func headerLine(_ info: SessionInfo) -> String {

@@ -284,3 +284,51 @@ struct StatsView: View {
         }
     }
 }
+
+/// Suche im Verlauf dieser Session: Treffer als Knapper, ein Tipp springt
+/// in den Chat.
+struct ChatSearchSheet: View {
+    let items: [ChatItem]
+    let onJump: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+
+    private var hits: [ChatSearch.Hit] {
+        ChatSearch.hits(query: query, in: items)
+    }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if query.trimmingCharacters(in: .whitespaces).isEmpty {
+                    Text("Suchbegriff eingeben — gesucht wird in Nachrichten, Befehlen und Ergebnissen.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                } else if hits.isEmpty {
+                    Text("Nichts gefunden.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(hits) { hit in
+                        Button {
+                            onJump(hit.itemID)
+                        } label: {
+                            Text(hit.snippet)
+                                .font(.footnote)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                }
+            }
+            .navigationTitle("Verlauf durchsuchen")
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic),
+                        prompt: "Im Verlauf suchen")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("Schließen") { dismiss() }
+                }
+            }
+        }
+    }
+}

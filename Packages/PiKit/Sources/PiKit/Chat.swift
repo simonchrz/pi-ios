@@ -31,6 +31,11 @@ public struct ContentBlock: Equatable, Sendable {
     public enum Kind: Equatable, Sendable { case text, thinking }
     public var kind: Kind
     public var text: String
+
+    public init(kind: Kind, text: String) {
+        self.kind = kind
+        self.text = text
+    }
 }
 
 public struct ToolOutcome: Equatable, Sendable {
@@ -41,6 +46,16 @@ public struct ToolOutcome: Equatable, Sendable {
     /// Unified Diff bei pis edit-Tool.
     public var diff: String
     public var images: [ChatImage]
+
+    public init(text: String, isError: Bool, durationMs: UInt32? = nil, exitCode: Int32? = nil,
+                diff: String = "", images: [ChatImage] = []) {
+        self.text = text
+        self.isError = isError
+        self.durationMs = durationMs
+        self.exitCode = exitCode
+        self.diff = diff
+        self.images = images
+    }
 }
 
 public enum NotificationLevel: Equatable, Sendable { case info, warning, error }
@@ -66,6 +81,15 @@ public struct ChatItem: Identifiable, Equatable, Sendable {
     public var turnID: String
     public var at: Date
     public var content: Content
+
+    /// Für Tests und die Suche: Einträge ohne Protokoll-Herkunft bauen.
+    public init(id: String, entryID: String? = nil, turnID: String = "", at: Date = .now, content: Content) {
+        self.id = id
+        self.entryID = entryID
+        self.turnID = turnID
+        self.at = at
+        self.content = content
+    }
 
     public var isUser: Bool { if case .user = content { return true } else { return false } }
 }
