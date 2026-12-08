@@ -35,8 +35,6 @@ struct ChatView: View {
     /// Suchsheet und Sprungziel für den Highlight-Rahmen.
     @State private var showSearch = false
     @State private var jumpTarget: JumpTarget?
-    /// Der bisher erste Eintrag, solange ältere Nachrichten nachladen.
-    @State private var olderAnchor: String?
     @FocusState private var focus: ChatFocus?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -52,24 +50,11 @@ struct ChatView: View {
 
     var body: some View {
         if let session {
-            ScrollViewReader { proxy in
-                content(session)
-                    .onChange(of: jumpTarget) { _, target in
-                        if let target { jump(to: target, proxy: proxy) }
-                    }
-                    // Was man offen vor sich hat, ist gelesen, auch was
-                    // währenddessen fertig wird; im Hintergrund nicht.
-                    .onChange(of: session.info.notice?.number, initial: true) { markRead() }
-                    .onChange(of: scenePhase) { markRead() }
-                    .onChange(of: session.chat.loading) { _, loading in
-                        // Nach „Ältere Nachrichten laden“ dort bleiben, wo
-                        // man war: beim bisher ersten Eintrag.
-                        guard !loading, let anchor = olderAnchor else { return }
-                        olderAnchor = nil
-                        let row = ChatRow.rowID(for: anchor, in: session.chat.items, working: session.info.working)
-                        proxy.scrollTo(row ?? anchor, anchor: .top)
-                    }
-            }
+            content(session)
+                // Was man offen vor sich hat, ist gelesen, auch was
+                // währenddessen fertig wird; im Hintergrund nicht.
+                .onChange(of: session.info.notice?.number, initial: true) { markRead() }
+                .onChange(of: scenePhase) { markRead() }
         } else {
             ContentUnavailableView("Session beendet", systemImage: "xmark.circle")
         }
@@ -77,87 +62,11 @@ struct ChatView: View {
 
     private func content(_ session: SessionState) -> some View {
         let info = session.info
-        return ScrollView {
-            LazyVStack(alignment: .leading, spacing: 12) {
-                if session.chat.truncated {
-                    olderHeader(session)
-                }
-                ForEach(ChatRow.rows(of: session.chat.items, working: info.working)) { row in
-                    Group {
-                        switch row {
-                        case .item(let item):
-                            if case .user(let text, _, _, _) = item.content {
-                                ChatItemView(item: item).equatable()
-                                    .contextMenu { userMenu(item, text: text, info: info) }
-                            } else {
-                                ChatItemView(item: item).equatable()
-                            }
-                        case .toolGroup(let items):
-                            // Liegt der Suchtreffer in der Gruppe, klappt sie auf.
-                            ToolGroupView(items: items, reveal: jumpTarget.map { target in
-                                target.rowID == row.id && items.contains { $0.id == target.itemID }
-                            } ?? false)
-                        }
-                    }
-                    .background {
-                        if jumpTarget?.rowID == row.id {
-                            Color.yellow.opacity(0.15)
-                        }
-                    }
-                }
-                if info.working, !(session.chat.items.last.map(isStreaming) ?? false) {
-                    HStack(spacing: 8) {
-                        ProgressView()
-                        Text(info.compacting ? "Kompaktiert…" : "Arbeitet…").foregroundStyle(.secondary)
-                    }
-                    .font(.callout)
-                }
-            }
-            .padding(.horizontal)
-            .padding(.vertical, 12)
-        }
-        .scrollPosition($position)
-        .defaultScrollAnchor(.bottom, for: .initialOffset)
-        .onScrollGeometryChange(for: Bool.self) { geo in
-            ChatFollow.isAtBottom(visibleMaxY: geo.visibleRect.maxY, contentHeight: geo.contentSize.height)
-        } action: { _, bottom in
-            follow.bottomChanged(bottom)
-        }
-        .onScrollPhaseChange { _, phase in
-            follow.phaseChanged(to: phase == .idle ? .idle : phase == .animating ? .animating : .user)
-        }
-        .onScrollGeometryChange(for: CGSize.self) { geo in
-            CGSize(width: geo.containerSize.height, height: geo.contentSize.height)
-        } action: { old, new in
-            // Die gemessene Höhe ist das echte „fertig gerendert“-Zeichen:
-            // Hier zieht es nach, sobald die LazyVStack ihre Zeilen gemessen
-            // hat, statt auf Timer zu warten.
-            if new != old { scroll(follow.contentResized()) }
-        }
-        .onChange(of: session.chat.items.count) { _, new in
-            scroll(follow.itemCountChanged(to: new))
-        }
-        .onChange(of: session.chat.loading, initial: true) { _, loading in
-            scroll(follow.loadingChanged(loading: loading))
-        }
-        .onChange(of: session.chat.items.last?.id) { _, _ in
-            scroll(follow.lastItemChanged(isUser: session.chat.items.last?.isUser == true))
-        }
-        .scrollDismissesKeyboard(.interactively)
-        // Ein Tipp in den Verlauf schließt die Tastatur. Gleichzeitig, damit
-        // Knöpfe, aufklappbare Tool-Zeilen und Links weiter reagieren.
-        .simultaneousGesture(TapGesture().onEnded { focus = nil })
-        .overlay {
-            // Bis der komplette Verlauf da ist, bleibt sichtbar, dass
-            // geladen wird — auch wenn schon alte Einträge zu sehen sind.
-            if session.chat.loading {
-                VStack {
-                    Spacer()
-                    ProgressView("Lade Verlauf…")
-                        .padding(14)
-                        .background(.regularMaterial, in: .rect(cornerRadius: 12))
-                }
-            }
+        // Nur der Verlauf liest `session.chat`: Beim Streaming rechnet er
+        // allein neu, Eingabe, Fragen und Toolbar bleiben stehen.
+        return ChatTranscript(session: session, follow: $follow, position: $position,
+                              jumpTarget: $jumpTarget, focus: $focus) { item, text in
+            userMenu(item, text: text, info: session.info)
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 0) {
@@ -188,9 +97,7 @@ struct ChatView: View {
                     .padding(.vertical, 6)
                     .transition(.opacity)
                 }
-                if let ui = session.chat.extensionUI, !ui.statuses.isEmpty {
-                    StatusLine(ui: ui)
-                }
+                ExtensionStatus(session: session)
                 if !info.questions.isEmpty {
                     // Der Fragebereich bekommt eine eigene, gedeckelte
                     // Scrollfläche: Sonst wächst er mit langen Fragebögen
@@ -221,7 +128,7 @@ struct ChatView: View {
             // Ende steht, und springt dann ans Ende zurück.
             .overlay(alignment: .topTrailing) {
                 Button {
-                    scroll(follow.jumpToEnd())
+                    follow.jumpToEnd().perform(on: $position, reduceMotion: reduceMotion)
                 } label: {
                     Image(systemName: "arrow.down")
                         .font(.system(size: 16, weight: .semibold))
@@ -375,79 +282,6 @@ struct ChatView: View {
         marks.markRead(session.info)
     }
 
-    /// Über dem Verlauf, wenn ältere Einträge fehlen: nachladen, solange
-    /// der Chat unter seinem Limit ist.
-    @ViewBuilder
-    private func olderHeader(_ session: SessionState) -> some View {
-        Group {
-            if session.chat.canLoadOlder {
-                Button {
-                    olderAnchor = session.chat.items.first?.id
-                    follow.jumped()
-                    client.loadOlder(sessionID)
-                } label: {
-                    if olderAnchor != nil {
-                        ProgressView().controlSize(.small)
-                    } else {
-                        Label("Ältere Nachrichten laden", systemImage: "arrow.up.circle")
-                    }
-                }
-                .buttonStyle(.bordered)
-                .disabled(!client.state.isReady || session.chat.loading)
-            } else {
-                Text("Ältere Nachrichten ausgeblendet (höchstens \(Chat.limit) Einträge)")
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .font(.caption)
-        .frame(maxWidth: .infinity)
-    }
-
-    /// Führt aus, was `ChatFollow` entschieden hat.
-    private func scroll(_ scroll: ChatFollow.Scroll) {
-        switch scroll {
-        case .stay:
-            break
-        case .toEnd:
-            position.scrollTo(edge: .bottom)
-        case .toEndAnimated:
-            // Text kommt in Stücken: sanft nachziehen statt springen.
-            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { position.scrollTo(edge: .bottom) }
-        }
-    }
-
-    /// Ein Sprung aus der Suche. Die Marke macht jeden Sprung neu, auch
-    /// wenn derselbe Treffer zweimal hintereinander getippt wird.
-    private struct JumpTarget: Equatable {
-        let itemID: String
-        let rowID: String
-        let nonce = UUID()
-    }
-
-    /// Sprung zu einem Suchtreffer; der Highlight-Rahmen verfärbt sich
-    /// nach zwei Sekunden zurück.
-    private func jump(to target: JumpTarget, proxy: ScrollViewProxy) {
-        // Wer springt, liest dort: nicht mehr ans Ende folgen, sonst zieht
-        // die nächste Höhenänderung (Streaming, Nachmessen) zurück nach unten.
-        follow.jumped()
-        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) {
-            proxy.scrollTo(target.rowID, anchor: .center)
-        }
-        Task { @MainActor in
-            if target.itemID != target.rowID {
-                // Treffer in einer Tool-Gruppe: Sie klappt erst auf, wenn ihre
-                // Zeile steht; danach zum Eintrag selbst.
-                try? await Task.sleep(for: .milliseconds(350))
-                guard jumpTarget == target else { return }
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) {
-                    proxy.scrollTo(target.itemID, anchor: .center)
-                }
-            }
-            try? await Task.sleep(for: .seconds(2))
-            if jumpTarget == target { jumpTarget = nil }
-        }
-    }
-
     private func headerLine(_ info: SessionInfo) -> String {
         var parts: [String] = []
         if let model = info.model { parts.append(model.displayName) }
@@ -455,17 +289,6 @@ struct ChatView: View {
         if let cost = info.cost, cost > 0 { parts.append(String(format: "$%.2f", cost)) }
         return parts.joined(separator: " · ")
     }
-
-    private func isStreaming(_ item: ChatItem) -> Bool {
-        switch item.content {
-        case .assistant(_, let streaming, _, _, _, _): streaming
-        case .tool(_, _, _, let outcome): outcome == nil
-        default: false
-        }
-    }
-
-    /// Zeilen des Chats: aufeinanderfolgende Tool-Aufrufe einer zusammenhängenden
-    /// Arbeit werden zu einer Gruppe, sonst steht jeder Eintrag allein.
 
     private func run(_ success: String? = nil, _ action: @escaping () async throws -> Void) {
         Task {
