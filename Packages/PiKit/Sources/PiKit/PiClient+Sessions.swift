@@ -77,7 +77,16 @@ extension PiClient {
         fetchHistory(s)
     }
 
-    private func fetchHistory(_ s: SessionState) {
+    /// Lädt den Verlauf bis zum Chat-Limit statt der letzten
+    /// `historyLimit` Einträge („Ältere Nachrichten laden“).
+    public func loadOlder(_ id: String) {
+        guard let s = sessions[id], state.isReady, s.chat.canLoadOlder else { return }
+        fetchHistory(s, older: true)
+    }
+
+    /// `older`: den ganzen Verlauf bis `Chat.limit` holen, nicht nur, was
+    /// nach dem letzten bekannten Eintrag kam.
+    private func fetchHistory(_ s: SessionState, older: Bool = false) {
         guard s.historyID == nil else { return }
         if s.buffered == nil { s.buffered = [] }
         let key = s.ref.sessionID
@@ -91,10 +100,10 @@ extension PiClient {
         s.chat.loading = true
         let requestID = UUID().uuidString
         s.historyID = requestID
-        let after = s.chat.lastEntryID
+        let after = older ? nil : s.chat.lastEntryID
         var h = Pirc_V1alpha1_HistoryRequest()
         h.requestID = requestID
-        h.limit = Self.historyLimit
+        h.limit = older ? UInt32(Chat.limit) : Self.historyLimit
         if let after { h.afterEntryID = after }
         Task {
             let reply = await request(s, .historyRequest(h), requestID: requestID)

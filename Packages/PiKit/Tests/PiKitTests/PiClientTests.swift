@@ -109,6 +109,36 @@ private func eventually(_ what: String, _ condition: () -> Bool) async throws {
         #expect(client.state == .idle)
     }
 
+    @Test func lädtÄltereNachrichtenBisZumChatLimit() async throws {
+        let relay = FakeRelay()
+        relay.conversation = (1...250).map { n in
+            var u = Pirc_V1alpha1_UserMessage()
+            u.text = "Frage \(n)"
+            var it = Pirc_V1alpha1_ConversationItem()
+            it.entryID = "e\(n)"
+            it.turnID = "e\(n)"
+            it.body = .userMessage(u)
+            return it
+        }
+        let client = PiClient(store: MemoryStore(), connector: relay, deviceLabel: "test")
+        try client.pair(with: JoinLink(relay: relayURL, token: "tok"))
+        try await eventually("Session gelistet") { client.sessions.count == 1 }
+        let session = try #require(client.sortedSessions.first)
+        client.open(session.id)
+        try await eventually("History geladen") { !session.chat.loading }
+        #expect(session.chat.items.count == Int(PiClient.historyLimit))
+        #expect(session.chat.canLoadOlder)
+
+        client.loadOlder(session.id)
+        try await eventually("ältere geladen") { session.chat.items.count == 250 }
+        #expect(relay.historyLimits.last == UInt32(Chat.limit))
+        #expect(relay.historyAfter.last == "")
+        #expect(!session.chat.truncated)
+        #expect(!session.chat.canLoadOlder)
+        #expect(session.chat.items.first?.id == "e-e1")
+        client.disconnect()
+    }
+
     @Test func pendingPromptShowsItsImages() {
         var chat = Chat()
         chat.addPending(text: "Bild", images: [ChatImage(mimeType: "image/png", data: Data([1]))], requestID: "r1")

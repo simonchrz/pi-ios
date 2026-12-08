@@ -33,6 +33,8 @@ struct ChatView: View {
     /// Suchsheet und Sprungziel für den Highlight-Rahmen.
     @State private var showSearch = false
     @State private var jumpTarget: JumpTarget?
+    /// Der bisher erste Eintrag, solange ältere Nachrichten nachladen.
+    @State private var olderAnchor: String?
     @FocusState private var focus: ChatFocus?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -53,6 +55,14 @@ struct ChatView: View {
                     .onChange(of: jumpTarget) { _, target in
                         if let target { jump(to: target, proxy: proxy) }
                     }
+                    .onChange(of: session.chat.loading) { _, loading in
+                        // Nach „Ältere Nachrichten laden“ dort bleiben, wo
+                        // man war: beim bisher ersten Eintrag.
+                        guard !loading, let anchor = olderAnchor else { return }
+                        olderAnchor = nil
+                        let row = ChatRow.rowID(for: anchor, in: session.chat.items, working: session.info.working)
+                        proxy.scrollTo(row ?? anchor, anchor: .top)
+                    }
             }
         } else {
             ContentUnavailableView("Session beendet", systemImage: "xmark.circle")
@@ -64,10 +74,7 @@ struct ChatView: View {
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 12) {
                 if session.chat.truncated {
-                    Text("Ältere Nachrichten ausgeblendet")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity)
+                    olderHeader(session)
                 }
                 ForEach(ChatRow.rows(of: session.chat.items, working: info.working)) { row in
                     Group {
@@ -355,6 +362,34 @@ struct ChatView: View {
         } label: {
             Image(systemName: "ellipsis.circle")
         }
+    }
+
+    /// Über dem Verlauf, wenn ältere Einträge fehlen: nachladen, solange
+    /// der Chat unter seinem Limit ist.
+    @ViewBuilder
+    private func olderHeader(_ session: SessionState) -> some View {
+        Group {
+            if session.chat.canLoadOlder {
+                Button {
+                    olderAnchor = session.chat.items.first?.id
+                    follow.jumped()
+                    client.loadOlder(sessionID)
+                } label: {
+                    if olderAnchor != nil {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Label("Ältere Nachrichten laden", systemImage: "arrow.up.circle")
+                    }
+                }
+                .buttonStyle(.bordered)
+                .disabled(!client.state.isReady || session.chat.loading)
+            } else {
+                Text("Ältere Nachrichten ausgeblendet (höchstens \(Chat.limit) Einträge)")
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .font(.caption)
+        .frame(maxWidth: .infinity)
     }
 
     /// Führt aus, was `ChatFollow` entschieden hat.

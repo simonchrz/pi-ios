@@ -106,6 +106,8 @@ final class FakeRelay: WebSocketConnector, @unchecked Sendable {
     }()
     /// after_entry_id jedes HistoryRequest ("" ohne).
     var historyAfter: [String] = []
+    /// limit jedes HistoryRequest.
+    var historyLimits: [UInt32] = []
     /// Nach jedem Prompt den Turn mit WorkingChanged(false) beenden.
     var finishTurns = false
     /// Prompts mit diesem Text lehnt die Session ab (INVALID).
@@ -397,6 +399,7 @@ final class FakeRelay: WebSocketConnector, @unchecked Sendable {
                 reply(.accepted(acc))
             case .historyRequest(let h):
                 historyAfter.append(h.afterEntryID)
+                historyLimits.append(h.limit)
                 var hist = Pirc_V1alpha1_History()
                 hist.requestID = h.requestID
                 if !h.afterEntryID.isEmpty, let at = conversation.lastIndex(where: { $0.entryID == h.afterEntryID }) {
@@ -404,6 +407,12 @@ final class FakeRelay: WebSocketConnector, @unchecked Sendable {
                     hist.fromEntry = true
                 } else {
                     hist.items = conversation
+                }
+                if h.limit > 0, hist.items.count > Int(h.limit) {
+                    // Wie das Relay: die neuesten, ohne from_entry.
+                    hist.items = Array(conversation.suffix(Int(h.limit)))
+                    hist.fromEntry = false
+                    hist.truncated = true
                 }
                 hist.seq = seq
                 var reply = Pirc_V1alpha1_SessionMessage()

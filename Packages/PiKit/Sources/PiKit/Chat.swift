@@ -139,6 +139,9 @@ public struct Chat: Equatable, Sendable {
     public private(set) var items: [ChatItem] = []
     /// Ältere Einträge fehlen (History gekürzt oder Limit erreicht).
     public internal(set) var truncated = false
+    /// Ob sich ältere Einträge nachladen lassen: Es fehlen welche, und der
+    /// Chat ist noch unter seinem Limit.
+    public var canLoadOlder: Bool { truncated && items.count < Self.limit }
     /// Die History wird gerade geholt.
     public internal(set) var loading = true
     public internal(set) var extensionUI: ExtensionUI?
