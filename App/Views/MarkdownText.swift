@@ -165,9 +165,11 @@ struct TableView: View {
                 }
             }
             .fixedSize(horizontal: true, vertical: false)
+            // Die Karte umschließt den Inhalt; sonst steht sie über die
+            // volle Breite und lässt rechts eine große Lücke.
+            .padding(.vertical, 2)
+            .background(.quaternary.opacity(0.35), in: .rect(cornerRadius: 8))
         }
-        .padding(.vertical, 2)
-        .background(.quaternary.opacity(0.35), in: .rect(cornerRadius: 8))
     }
 
     /// Eine Zelle: Inline-Formatierung wie im Chat, feste Spaltenbreite.
