@@ -49,8 +49,10 @@ große eingefügte Texte werden zugeklappt dargestellt.
 - Die App sieht nur die öffentliche PiKit-Oberfläche, nicht die Protokoll-
   Typen; nach draussen gehen immer eigene Info-Typen (`SessionInfo`,
   `RelayAdmin`).
-- Signing fürs echte iPhone läuft über `make run` (Team und Goal aus dem
-  Makefile), nicht im Repo.
+- Signing fürs echte iPhone läuft über `make run`; Gerät und Team stehen in
+  der ignorierten `Makefile.local` (Vorlage `Makefile.local.example`), nie im Repo.
+- `make test`/`make run` nehmen Xcode-beta (27.3), wenn es installiert ist;
+  `xcode-select` nicht umstellen.
 - Tests: `make test`; vor jedem Commit mindestens einmal.
 - Neue Frames erst gegen `Proto/` prüfen, dann `make proto`; der Relay
   antwortet auf unbekannte Frames mit `internal`.

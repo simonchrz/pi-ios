@@ -61,7 +61,8 @@ open PiApp.xcodeproj
 ```
 
 Für ein echtes iPhone in Xcode unter *Signing & Capabilities* das eigene Team
-wählen.
+wählen, oder `Makefile.local.example` nach `Makefile.local` kopieren, Gerät
+und Team eintragen und `make run` nutzen.
 
 Tests des Kerns:
 

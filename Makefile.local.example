@@ -1,0 +1,7 @@
+# Nach Makefile.local kopieren und ausfüllen; Makefile.local ist ignoriert.
+# UDID: xcrun devicectl list devices
+IPHONE = 00000000-0000000000000000
+# Team-ID: Xcode → Settings → Accounts, oder developer.apple.com → Membership
+TEAM = XXXXXXXXXX
+# Optional, sonst Xcode-beta wenn vorhanden, sonst xcode-select:
+# DEVELOPER_DIR = /Applications/Xcode.app/Contents/Developer

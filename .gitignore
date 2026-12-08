@@ -5,3 +5,4 @@ DerivedData/
 .swiftpm/
 *.xcuserstate
 build/
+Makefile.local

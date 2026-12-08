@@ -1,7 +1,18 @@
 .PHONY: all proto generate open test clean run
 
-IPHONE = 00008160-0002238122700036
-TEAM = Q6W6298W5W
+# Gerät und Signing-Team stehen nicht im Repo, sondern in der ignorierten
+# Makefile.local (Vorlage: Makefile.local.example).
+-include Makefile.local
+
+# Xcode 27.3 liegt als Xcode-beta neben dem Release-Xcode: ohne eigene
+# Vorgabe nehmen make test und make run dieses, xcode-select bleibt, wie es ist.
+XCODE_BETA := /Applications/Xcode-beta.app/Contents/Developer
+ifneq ($(wildcard $(XCODE_BETA)),)
+DEVELOPER_DIR ?= $(XCODE_BETA)
+endif
+ifdef DEVELOPER_DIR
+export DEVELOPER_DIR
+endif
 
 all: generate
 
@@ -25,6 +36,7 @@ test:
 # Build-Einstellungen und wird erst nach dem Build bestimmt: make expandiert
 # ein Rezept vor dem ersten Befehl, ein $(shell find …) fände den alten Build.
 run:
+	@test -n "$(IPHONE)" -a -n "$(TEAM)" || { echo "IPHONE und TEAM in Makefile.local setzen (siehe Makefile.local.example)"; exit 1; }
 	xcodebuild build -project PiApp.xcodeproj -scheme PiApp \
 	  -destination "id=$(IPHONE)" DEVELOPMENT_TEAM=$(TEAM) -allowProvisioningUpdates
 	app=$$(xcodebuild -showBuildSettings -project PiApp.xcodeproj -scheme PiApp \
