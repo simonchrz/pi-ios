@@ -290,14 +290,17 @@ struct SessionRow: View {
         let info = session.info
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
-                if info.working || info.compacting {
-                    ProgressView().controlSize(.mini)
-                } else if !info.questions.isEmpty {
+                switch SessionListMark(info, unread: marks.isUnread(info)) {
+                case .asking:
                     Image(systemName: "questionmark.bubble.fill").foregroundStyle(.orange)
-                } else if marks.isUnread(info) {
-                    // Fertig oder fehlgeschlagen, seit Simon zuletzt reinsah.
+                        .accessibilityLabel("Wartet auf Antwort")
+                case .busy:
+                    ProgressView().controlSize(.mini)
+                case .unread:
                     Circle().fill(.tint).frame(width: 9, height: 9)
                         .accessibilityLabel("Neu")
+                case .quiet:
+                    EmptyView()
                 }
                 Text(info.title).font(.headline).lineLimit(1)
             }
