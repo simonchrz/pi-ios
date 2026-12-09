@@ -111,6 +111,11 @@ große eingefügte Texte werden zugeklappt dargestellt.
   jedem Commit mindestens einmal. CI (`.github/workflows/ci.yml`) läuft die
   PiKit-Tests, baut die App für den Simulator und läuft die Render-Tests,
   mit dem neuesten Xcode des Runners.
+- Delegate-Methoden von UIKit/UserNotifications nie als `async`-Variante
+  umsetzen, sondern mit Completion-Handler und `NotificationRouter.runOnMain`:
+  Der async-Thunk ruft den Handler sonst abseits des Main Threads auf, UIKit
+  bricht ab (Absturz vom 09.12.). `make lint` (Teil von `make test` und CI)
+  prüft das mit `scripts/check-delegates.sh`.
 - Neue Frames erst gegen `Proto/` prüfen, dann `make proto`; der Relay
   antwortet auf unbekannte Frames mit `internal`.
 

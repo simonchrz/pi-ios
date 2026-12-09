@@ -208,19 +208,45 @@ final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate {
         center.delegate = self
     }
 
+    // Bewusst die Varianten mit Completion-Handler, nicht `async`: Für eine
+    // async-Variante ruft der von Swift erzeugte Objective-C-Thunk den
+    // Handler aus einem Task im Cooperative Pool auf. UIKit verlangt dafür
+    // aber den Main Thread und bricht sonst mit SIGABRT ab (Absturz beim
+    // Antippen einer Mitteilung, 09.12.). `scripts/check-delegates.sh`
+    // hält das fest.
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
-                                            didReceive response: UNNotificationResponse) async {
+                                            didReceive response: UNNotificationResponse,
+                                            withCompletionHandler completionHandler: @escaping () -> Void) {
         let content = response.notification.request.content
-        guard let session = content.userInfo["session"] as? String else { return }
+        guard let session = content.userInfo["session"] as? String else {
+            completionHandler()
+            return
+        }
         let action = response.actionIdentifier
         let text = (response as? UNTextInputNotificationResponse)?.userText
-        await handle(session: session, action: action, text: text)
+        Self.runOnMain({ await self.handle(session: session, action: action, text: text) },
+                       then: completionHandler)
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
-                                            willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+                                            willPresent notification: UNNotification,
+                                            withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
         // Im Vordergrund zeigt die App selbst, was passiert (Liste, Haptik).
-        []
+        completionHandler([])
+    }
+
+    /// Führt `work` auf dem MainActor aus und ruft danach `completion` dort
+    /// auf, egal von welchem Thread aus gestartet: Completion-Handler von
+    /// UIKit und UserNotifications gehören auf den Main Thread.
+    nonisolated static func runOnMain(_ work: @escaping @MainActor @Sendable () async -> Void,
+                                      then completion: @escaping () -> Void) {
+        // Der Handler aus Objective-C ist nicht als Sendable markiert; er
+        // wird nur auf dem MainActor aufgerufen, genau einmal.
+        nonisolated(unsafe) let completion = completion
+        Task { @MainActor in
+            await work()
+            completion()
+        }
     }
 
     private func handle(session: String, action: String, text: String?) async {

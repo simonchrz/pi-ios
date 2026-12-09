@@ -1,4 +1,4 @@
-.PHONY: all proto generate open test apptest clean run signing
+.PHONY: all proto generate open test apptest lint clean run signing
 
 # Gerät und Signing-Team stehen nicht im Repo, sondern in der ignorierten
 # Makefile.local (Vorlage: Makefile.local.example).
@@ -38,8 +38,12 @@ open:
 	open PiApp.xcodeproj
 
 # Tests des Kerns (Packages/PiKit)
-test:
+test: lint
 	cd Packages/PiKit && swift test
+
+# Statische Prüfungen am App-Code (ohne Build): keine async-Delegate-Methoden
+lint:
+	scripts/check-delegates.sh
 
 # Render-Tests der App (AppTests) im Simulator. SIMULATOR (UDID) in
 # Makefile.local wählt ein Gerät, sonst das erste verfügbare iPhone.

@@ -24,6 +24,8 @@ jobs:
         with:
           xcode-version: latest
       - run: xcodebuild -version && swift --version
+      - name: Delegate-Prüfung
+        run: scripts/check-delegates.sh
       - name: swift test
         working-directory: Packages/PiKit
         run: swift test
