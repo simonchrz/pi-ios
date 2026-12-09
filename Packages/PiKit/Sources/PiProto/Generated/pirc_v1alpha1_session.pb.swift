@@ -513,7 +513,7 @@ public nonisolated struct Pirc_V1alpha1_SessionAnnouncement: @unchecked Sendable
     set {_uniqueStorage()._compacting = newValue}
   }
 
-  /// Where pi runs: its tmux or herdr names, or what another extension
+  /// Where pi runs: its Rex, tmux or herdr names, or what another extension
   /// gave. Unset when unknown, or turned off (docs/design.md, section 4).
   public var place: Pirc_V1alpha1_Place {
     get {_storage._place ?? Pirc_V1alpha1_Place()}
@@ -542,8 +542,9 @@ public nonisolated struct Pirc_V1alpha1_SessionAnnouncement: @unchecked Sendable
     set {_uniqueStorage()._requests = newValue}
   }
 
-  /// How this process opens a new pi beside itself (Launch): "tmux",
-  /// "herdr", or the name another extension gave; empty when it cannot.
+  /// How this process opens a new pi beside itself (Launch): "rex",
+  /// "tmux", "herdr", "command", or the name another extension gave; empty
+  /// when it cannot.
   public var launcher: String {
     get {_storage._launcher}
     set {_uniqueStorage()._launcher = newValue}
@@ -650,11 +651,58 @@ public nonisolated struct Pirc_V1alpha1_SessionAnnouncement: @unchecked Sendable
     set {_uniqueStorage()._launcherUnavailable = newValue}
   }
 
+  /// The session's latest message, the person's or a finished reply, as a
+  /// list of sessions shows it under the session's name, so that a client
+  /// need not fetch the conversation for it. Unset before the first, and
+  /// from extensions before 0.5.2: a client then finds it in the history.
+  public var latestMessage: Pirc_V1alpha1_LatestMessage {
+    get {_storage._latestMessage ?? Pirc_V1alpha1_LatestMessage()}
+    set {_uniqueStorage()._latestMessage = newValue}
+  }
+  /// Returns true if `latestMessage` has been explicitly set.
+  public var hasLatestMessage: Bool {_storage._latestMessage != nil}
+  /// Clears the value of `latestMessage`. Subsequent reads from it will return its default value.
+  public mutating func clearLatestMessage() {_uniqueStorage()._latestMessage = nil}
+
   public var unknownFields = SwiftProtobuf.UnknownStorage()
 
   public init() {}
 
   fileprivate var _storage = _StorageClass.defaultInstance
+}
+
+/// A message as a list of sessions shows it: its first line with text in
+/// it, without Markdown's commonest marks (a heading's #, a quote's >, a
+/// list's marker, ** __ and `), cut to 160 Unicode code points, "…"
+/// included when cut. A message of images alone is "An image" or "N
+/// images", of files alone the file's name or "N files"; a reply that
+/// failed is "⚠ " and the error, one stopped "Stopped.". A reply with
+/// neither text nor an error (tool calls alone) is not one.
+public nonisolated struct Pirc_V1alpha1_LatestMessage: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// Whether the person wrote it; otherwise it is pi's reply.
+  public var fromUser: Bool = false
+
+  public var text: String = String()
+
+  /// When pi recorded it.
+  public var at: SwiftProtobuf.Google_Protobuf_Timestamp {
+    get {_at ?? SwiftProtobuf.Google_Protobuf_Timestamp()}
+    set {_at = newValue}
+  }
+  /// Returns true if `at` has been explicitly set.
+  public var hasAt: Bool {self._at != nil}
+  /// Clears the value of `at`. Subsequent reads from it will return its default value.
+  public mutating func clearAt() {self._at = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _at: SwiftProtobuf.Google_Protobuf_Timestamp? = nil
 }
 
 /// Something a session did worth telling the person of: a client that shows
@@ -776,7 +824,7 @@ public nonisolated struct Pirc_V1alpha1_QuestionnaireOption: Sendable {
 }
 
 /// The terminal a pi process runs in, as its multiplexer names it. The
-/// extension detects tmux and herdr itself; another pi extension can give
+/// extension detects Rex, herdr and tmux itself; another pi extension can give
 /// any place instead (the pirc:place event). Each name is at most 128
 /// bytes.
 public nonisolated struct Pirc_V1alpha1_Place: Sendable {
@@ -784,10 +832,10 @@ public nonisolated struct Pirc_V1alpha1_Place: Sendable {
   // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
   // methods supported on all messages.
 
-  /// "tmux", "herdr", or what the extension that gave it says.
+  /// "rex", "tmux", "herdr", or what the extension that gave it says.
   public var kind: String = String()
 
-  /// The tmux session, the herdr workspace.
+  /// The Rex session, the tmux session, the herdr workspace.
   public var group: String = String()
 
   public var groupNumber: UInt32 {
@@ -799,7 +847,8 @@ public nonisolated struct Pirc_V1alpha1_Place: Sendable {
   /// Clears the value of `groupNumber`. Subsequent reads from it will return its default value.
   public mutating func clearGroupNumber() {self._groupNumber = nil}
 
-  /// The tmux window, the herdr tab.
+  /// The Rex tab (window_number from 1), the tmux window, the herdr tab.
+  /// pane is a Rex block's label when its tab holds several.
   public var window: String = String()
 
   public var windowNumber: UInt32 {
@@ -1507,8 +1556,8 @@ public nonisolated struct Pirc_V1alpha1_Stop: Sendable {
   public init() {}
 }
 
-/// Opens a new pi beside this one, in the same tmux session or herdr
-/// workspace, through the process's launcher (SessionAnnouncement.launcher),
+/// Opens a new pi beside this one, in the same Rex session, tmux session or
+/// herdr workspace, through the process's launcher (SessionAnnouncement.launcher),
 /// in the folder given (a leading ~ is the home directory), which must
 /// exist on the host: INVALID otherwise, and when the process has no
 /// launcher. Accepted once the launcher has run; the new pi announces this
@@ -1555,7 +1604,7 @@ public nonisolated struct Pirc_V1alpha1_Launch: Sendable {
 
   public var cwd: String = String()
 
-  /// The new tmux window's or herdr tab's name; empty leaves it to the
+  /// The new Rex tab's, tmux window's or herdr tab's name; empty leaves it to the
   /// multiplexer.
   public var name: String = String()
 
@@ -2735,7 +2784,7 @@ nonisolated extension Pirc_V1alpha1_StopReason: SwiftProtobuf._ProtoNameProvidin
 
 nonisolated extension Pirc_V1alpha1_SessionAnnouncement: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".SessionAnnouncement"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}name\0\u{1}cwd\0\u{1}hostname\0\u{1}model\0\u{3}thinking_level\0\u{1}working\0\u{3}started_at\0\u{3}replaces_session_id\0\u{1}origin\0\u{3}pi_version\0\u{3}extension_version\0\u{1}compacting\0\u{1}place\0\u{3}first_prompt\0\u{1}requests\0\u{1}launcher\0\u{3}launch_id\0\u{1}questions\0\u{1}notice\0\u{1}cost\0\u{3}context_tokens\0\u{3}context_window\0\u{3}starts_agents\0\u{3}launcher_label\0\u{3}launcher_description\0\u{3}update_available\0\u{3}notifications_muted\0\u{3}launcher_unavailable\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}name\0\u{1}cwd\0\u{1}hostname\0\u{1}model\0\u{3}thinking_level\0\u{1}working\0\u{3}started_at\0\u{3}replaces_session_id\0\u{1}origin\0\u{3}pi_version\0\u{3}extension_version\0\u{1}compacting\0\u{1}place\0\u{3}first_prompt\0\u{1}requests\0\u{1}launcher\0\u{3}launch_id\0\u{1}questions\0\u{1}notice\0\u{1}cost\0\u{3}context_tokens\0\u{3}context_window\0\u{3}starts_agents\0\u{3}launcher_label\0\u{3}launcher_description\0\u{3}update_available\0\u{3}notifications_muted\0\u{3}launcher_unavailable\0\u{3}latest_message\0")
 
   fileprivate class _StorageClass {
     var _name: String = String()
@@ -2766,6 +2815,7 @@ nonisolated extension Pirc_V1alpha1_SessionAnnouncement: SwiftProtobuf.Message, 
     var _updateAvailable: String = String()
     var _notificationsMuted: Bool = false
     var _launcherUnavailable: String = String()
+    var _latestMessage: Pirc_V1alpha1_LatestMessage? = nil
 
       // This property is used as the initial default value for new instances of the type.
       // The type itself is protecting the reference to its storage via CoW semantics.
@@ -2804,6 +2854,7 @@ nonisolated extension Pirc_V1alpha1_SessionAnnouncement: SwiftProtobuf.Message, 
       _updateAvailable = source._updateAvailable
       _notificationsMuted = source._notificationsMuted
       _launcherUnavailable = source._launcherUnavailable
+      _latestMessage = source._latestMessage
     }
   }
 
@@ -2850,6 +2901,7 @@ nonisolated extension Pirc_V1alpha1_SessionAnnouncement: SwiftProtobuf.Message, 
         case 26: try { try decoder.decodeSingularStringField(value: &_storage._updateAvailable) }()
         case 27: try { try decoder.decodeSingularBoolField(value: &_storage._notificationsMuted) }()
         case 28: try { try decoder.decodeSingularStringField(value: &_storage._launcherUnavailable) }()
+        case 29: try { try decoder.decodeSingularMessageField(value: &_storage._latestMessage) }()
         default: break
         }
       }
@@ -2946,6 +2998,9 @@ nonisolated extension Pirc_V1alpha1_SessionAnnouncement: SwiftProtobuf.Message, 
       if !_storage._launcherUnavailable.isEmpty {
         try visitor.visitSingularStringField(value: _storage._launcherUnavailable, fieldNumber: 28)
       }
+      try { if let v = _storage._latestMessage {
+        try visitor.visitSingularMessageField(value: v, fieldNumber: 29)
+      } }()
     }
     try unknownFields.traverse(visitor: &visitor)
   }
@@ -2983,10 +3038,55 @@ nonisolated extension Pirc_V1alpha1_SessionAnnouncement: SwiftProtobuf.Message, 
         if _storage._updateAvailable != rhs_storage._updateAvailable {return false}
         if _storage._notificationsMuted != rhs_storage._notificationsMuted {return false}
         if _storage._launcherUnavailable != rhs_storage._launcherUnavailable {return false}
+        if _storage._latestMessage != rhs_storage._latestMessage {return false}
         return true
       }
       if !storagesAreEqual {return false}
     }
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Pirc_V1alpha1_LatestMessage: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".LatestMessage"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}from_user\0\u{1}text\0\u{1}at\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularBoolField(value: &self.fromUser) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.text) }()
+      case 3: try { try decoder.decodeSingularMessageField(value: &self._at) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if self.fromUser != false {
+      try visitor.visitSingularBoolField(value: self.fromUser, fieldNumber: 1)
+    }
+    if !self.text.isEmpty {
+      try visitor.visitSingularStringField(value: self.text, fieldNumber: 2)
+    }
+    try { if let v = self._at {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 3)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Pirc_V1alpha1_LatestMessage, rhs: Pirc_V1alpha1_LatestMessage) -> Bool {
+    if lhs.fromUser != rhs.fromUser {return false}
+    if lhs.text != rhs.text {return false}
+    if lhs._at != rhs._at {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

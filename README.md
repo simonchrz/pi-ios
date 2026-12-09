@@ -46,7 +46,7 @@ Damit die App Bilder anbietet, muss pi wissen, dass das Modell sie kann: in
 | `Packages/PiKit` | Protokoll-Kern ohne UI: Verbindung, Login, Sessions, Chat-Modell, Requests. Mit Tests (Swift Testing). |
 | `Packages/PiKit/Sources/PiProto/Generated` | Aus `Proto/` erzeugte Swift-Typen (nicht von Hand ändern) |
 | `App` | SwiftUI-App |
-| `Proto` | Protokoll-Definitionen aus `pirc-dev/pirc` (Tag `v0.5.1`, MIT) |
+| `Proto` | Protokoll-Definitionen aus `pirc-dev/pirc` (Tag `v0.5.2`, MIT) |
 | `project.yml` | XcodeGen-Projektbeschreibung, daraus `PiApp.xcodeproj` |
 
 ## Bauen
