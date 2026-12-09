@@ -103,6 +103,16 @@ public struct ChatItem: Identifiable, Equatable, Sendable {
     }
 
     public var isUser: Bool { if case .user = content { return true } else { return false } }
+
+    /// Ob der Eintrag noch wächst: eine Antwort, die gerade kommt, oder ein
+    /// Tool-Aufruf ohne Ergebnis.
+    public var isStreaming: Bool {
+        switch content {
+        case .assistant(_, let streaming, _, _, _, _): streaming
+        case .tool(_, _, _, let outcome): outcome == nil
+        default: false
+        }
+    }
 }
 
 /// Was andere pi-Extensions rund um pis Eingabe zeigen (Widgets, Status-Texte).

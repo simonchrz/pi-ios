@@ -79,6 +79,32 @@ public enum ChatRow: Identifiable, Equatable, Sendable {
         return out
     }
 
+    /// Was die Arbeitszeile unter dem Verlauf zeigt; nil, wenn keine
+    /// nötig ist. Entscheidend ist die letzte sichtbare Zeile, nicht der
+    /// letzte Eintrag: Ein Gedanke, der gerade entsteht, steckt zugeklappt
+    /// in der Tool-Gruppe. Ohne Arbeitszeile stünde dann unten nichts, was
+    /// sich bewegt, und der Verlauf schrumpft um die Zeile, die eben noch
+    /// dort stand.
+    public static func activity(of rows: [ChatRow], working: Bool, compacting: Bool) -> Activity? {
+        guard working else { return nil }
+        switch rows.last {
+        case .item(let item) where item.isStreaming:
+            // Antwort oder laufender Aufruf zeigen selbst, dass es weitergeht.
+            return nil
+        case _ where compacting:
+            return .compacting
+        case .toolGroup(let items) where items.last?.isStreaming == true:
+            return .thinking
+        default:
+            return .working
+        }
+    }
+
+    /// Die Arbeitszeile unter dem Verlauf.
+    public enum Activity: Equatable, Sendable {
+        case working, thinking, compacting
+    }
+
     /// Die ID der Zeile, in der der Eintrag steckt; Gruppen zählen als
     /// eine Zeile.
     public static func rowID(for itemID: String, in items: [ChatItem], working: Bool) -> String? {

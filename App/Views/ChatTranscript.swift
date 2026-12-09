@@ -49,7 +49,8 @@ struct ChatTranscript<UserMenu: View>: View {
                 if session.chat.truncated {
                     olderHeader
                 }
-                ForEach(ChatRow.rows(of: session.chat.items, working: info.working)) { row in
+                let rows = ChatRow.rows(of: session.chat.items, working: info.working)
+                ForEach(rows) { row in
                     Group {
                         switch row {
                         case .item(let item):
@@ -72,10 +73,10 @@ struct ChatTranscript<UserMenu: View>: View {
                         }
                     }
                 }
-                if info.working, !(session.chat.items.last.map(isStreaming) ?? false) {
+                if let activity = ChatRow.activity(of: rows, working: info.working, compacting: info.compacting) {
                     HStack(spacing: 8) {
                         ProgressView()
-                        Text(info.compacting ? "Kompaktiert…" : "Arbeitet…").foregroundStyle(.secondary)
+                        Text(Self.label(activity)).foregroundStyle(.secondary)
                     }
                     .font(.callout)
                 }
@@ -99,7 +100,9 @@ struct ChatTranscript<UserMenu: View>: View {
             // Die gemessene Höhe ist das echte „fertig gerendert“-Zeichen:
             // Hier zieht es nach, sobald die LazyVStack ihre Zeilen gemessen
             // hat, statt auf Timer zu warten.
-            if new != old { follow.contentResized().perform(on: $position, reduceMotion: reduceMotion) }
+            guard new != old else { return }
+            follow.contentResized(shrank: new.height < old.height)
+                .perform(on: $position, reduceMotion: reduceMotion)
         }
         .onChange(of: session.chat.items.count) { _, new in
             follow.itemCountChanged(to: new).perform(on: $position, reduceMotion: reduceMotion)
@@ -181,11 +184,11 @@ struct ChatTranscript<UserMenu: View>: View {
         }
     }
 
-    private func isStreaming(_ item: ChatItem) -> Bool {
-        switch item.content {
-        case .assistant(_, let streaming, _, _, _, _): streaming
-        case .tool(_, _, _, let outcome): outcome == nil
-        default: false
+    private static func label(_ activity: ChatRow.Activity) -> String {
+        switch activity {
+        case .working: "Arbeitet…"
+        case .thinking: "Denkt nach…"
+        case .compacting: "Kompaktiert…"
         }
     }
 }

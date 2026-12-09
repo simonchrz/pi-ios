@@ -85,4 +85,42 @@ import Testing
         #expect(ChatRow.rowID(for: "a2", in: items, working: false) == "a2")
         #expect(ChatRow.rowID(for: "fehlt", in: items, working: false) == nil)
     }
+
+    private func thinking(_ id: String) -> ChatItem {
+        ChatItem(id: id, content: .assistant(blocks: [ContentBlock(kind: .thinking, text: "hm")], streaming: true,
+                                             stop: nil, error: nil, model: nil, usage: nil))
+    }
+
+    private func activity(_ items: [ChatItem], working: Bool = true, compacting: Bool = false) -> ChatRow.Activity? {
+        ChatRow.activity(of: ChatRow.rows(of: items, working: working), working: working, compacting: compacting)
+    }
+
+    /// Der Fall vom Screenshot: Der letzte Aufruf ist fertig und in die
+    /// Gruppe gerutscht, der nächste Gedanke entsteht zugeklappt darin.
+    /// Unten muss trotzdem eine Arbeitszeile stehen.
+    @Test func gedankeInDerGruppeZeigtArbeitszeile() {
+        let items = [user("u"), tool("t1"), tool("t2"), tool("t3"), thinking("k")]
+        #expect(ChatRow.rows(of: items, working: true).map(\.id) == ["u", "group-t1"])
+        #expect(activity(items) == .thinking)
+    }
+
+    @Test func fertigerAufrufInDerGruppeZeigtArbeitszeile() {
+        #expect(activity([user("u"), tool("t1"), tool("t2")]) == .working)
+    }
+
+    @Test func sichtbarStreamendeZeileBrauchtKeineArbeitszeile() {
+        // Laufender Aufruf hinter der Gruppe.
+        #expect(activity([user("u"), tool("t1"), tool("t2"), tool("t3", done: false)]) == nil)
+        // Gedanke als eigene Zeile direkt nach dem Prompt.
+        #expect(activity([user("u"), thinking("k")]) == nil)
+        // Kompaktieren ändert daran nichts.
+        #expect(activity([user("u"), tool("t1", done: false)], compacting: true) == nil)
+    }
+
+    @Test func arbeitszeileNurWährendDerArbeit() {
+        #expect(activity([user("u"), tool("t1"), tool("t2")], working: false) == nil)
+        #expect(activity([user("u")]) == .working)
+        #expect(activity([user("u")], compacting: true) == .compacting)
+        #expect(activity([]) == .working)
+    }
 }

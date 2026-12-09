@@ -60,9 +60,13 @@ public struct ChatFollow: Equatable, Sendable {
     }
 
     /// Inhalt oder sichtbare Höhe haben sich geändert (Streaming, Nachmessen
-    /// der Zeilen, Tastatur): unten bleiben, wenn man folgt.
-    public func contentResized() -> Scroll {
-        following && phase != .user ? .toEndAnimated : .stay
+    /// der Zeilen, Tastatur): unten bleiben, wenn man folgt. Wächst der
+    /// Inhalt, zieht es sanft nach. Schrumpft er (Zeilen klappen in eine
+    /// Tool-Gruppe), stünde unten eine Lücke, die eine Animation erst
+    /// sichtbar zuzieht: dann sofort ans Ende.
+    public func contentResized(shrank: Bool = false) -> Scroll {
+        guard following, phase != .user else { return .stay }
+        return shrank ? .toEnd : .toEndAnimated
     }
 
     /// Die Zahl der Einträge hat sich geändert. Beim Wiederbetreten kommt

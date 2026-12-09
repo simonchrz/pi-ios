@@ -100,4 +100,17 @@ import Testing
         #expect(s9 == .toEndAnimated)
         #expect(f.contentResized() == .toEndAnimated)
     }
+
+    /// Klappen Zeilen in eine Tool-Gruppe, schrumpft der Verlauf: sofort ans
+    /// Ende, sonst steht unten kurz eine Lücke, die erst animiert zugeht.
+    @Test func schrumpfenderInhaltSpringtSofortAnsEnde() {
+        var f = ChatFollow()
+        #expect(f.contentResized(shrank: true) == .toEnd)
+        #expect(f.contentResized(shrank: false) == .toEndAnimated)
+        f.jumped()
+        #expect(f.contentResized(shrank: true) == .stay)
+        _ = f.jumpToEnd()
+        f.phaseChanged(to: .user)
+        #expect(f.contentResized(shrank: true) == .stay)
+    }
 }
