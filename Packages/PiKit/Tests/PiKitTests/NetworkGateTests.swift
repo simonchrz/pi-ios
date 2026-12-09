@@ -18,6 +18,17 @@ import Testing
         #expect(NetworkGate.decide(previous: wifi, current: cellular, relayIsLocal: false, ready: false) == .reconnect)
     }
 
+    /// VPN über Mobilfunk ins Heimnetz: Das Relay ist erreichbar.
+    @Test func vpnReichtFürsHeimnetz() {
+        let vpn = NetPath(satisfied: true, usesLAN: false, usesVPN: true)
+        #expect(vpn.reachesHome)
+        #expect(NetworkGate.decide(previous: cellular, current: vpn, relayIsLocal: true, ready: false) == .reconnect)
+        #expect(NetworkGate.decide(previous: vpn, current: vpn, relayIsLocal: true, ready: true) == .none)
+        // VPN wieder aus: zurück in die Pause.
+        #expect(NetworkGate.decide(previous: vpn, current: cellular, relayIsLocal: true, ready: true)
+                == .pause(reason: NetworkGate.noLAN))
+    }
+
     @Test func zurückImWLANSofortVerbinden() {
         #expect(NetworkGate.decide(previous: cellular, current: wifi, relayIsLocal: true, ready: false) == .reconnect)
         #expect(NetworkGate.decide(previous: none, current: wifi, relayIsLocal: false, ready: false) == .reconnect)

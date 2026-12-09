@@ -2,15 +2,23 @@ import Foundation
 import Network
 
 /// Was die App vom Netz wissen muss: ob es eins gibt und ob es ein lokales
-/// ist (WLAN oder Kabel), über das ein Relay im Heimnetz erreichbar wäre.
+/// ist (WLAN oder Kabel) oder ein VPN, über das ein Relay im Heimnetz
+/// erreichbar wäre.
 public struct NetPath: Equatable, Sendable {
     public var satisfied: Bool
     public var usesLAN: Bool
+    /// Der Weg läuft durch einen Tunnel (WireGuard, IPsec der FRITZ!Box …):
+    /// Darüber kann das Heimnetz auch über Mobilfunk erreichbar sein.
+    public var usesVPN: Bool
 
-    public init(satisfied: Bool, usesLAN: Bool) {
+    public init(satisfied: Bool, usesLAN: Bool, usesVPN: Bool = false) {
         self.satisfied = satisfied
         self.usesLAN = usesLAN
+        self.usesVPN = usesVPN
     }
+
+    /// Ob ein Relay im Heimnetz über diesen Weg erreichbar sein kann.
+    public var reachesHome: Bool { usesLAN || usesVPN }
 }
 
 /// Entscheidet, was ein Netzwechsel für die Verbindung zum Relay bedeutet.
@@ -26,13 +34,13 @@ public enum NetworkGate {
     }
 
     public static let noNetwork = "Kein Netz."
-    public static let noLAN = "Nicht im WLAN: Das Relay ist nur im Heimnetz erreichbar."
+    public static let noLAN = "Nicht im WLAN oder VPN: Das Relay ist nur im Heimnetz erreichbar."
 
     /// `relayIsLocal`: Das Relay hat eine Adresse im Heimnetz und ist über
     /// Mobilfunk nicht erreichbar. `ready`: Die Verbindung steht gerade.
     public static func decide(previous: NetPath?, current: NetPath, relayIsLocal: Bool, ready: Bool) -> Action {
         guard current.satisfied else { return .pause(reason: noNetwork) }
-        if relayIsLocal, !current.usesLAN { return .pause(reason: noLAN) }
+        if relayIsLocal, !current.reachesHome { return .pause(reason: noLAN) }
         // Eine stehende Verbindung bleibt; ist sie über das alte Netz
         // gelaufen, merkt das der nächste Ping.
         guard !ready else { return .none }
@@ -76,7 +84,9 @@ public final class NetworkMonitor {
         monitor.pathUpdateHandler = { path in
             let net = NetPath(
                 satisfied: path.status == .satisfied,
-                usesLAN: path.usesInterfaceType(.wifi) || path.usesInterfaceType(.wiredEthernet)
+                usesLAN: path.usesInterfaceType(.wifi) || path.usesInterfaceType(.wiredEthernet),
+                // VPN-Tunnel (utun, ipsec) meldet Network als `.other`.
+                usesVPN: path.usesInterfaceType(.other)
             )
             Task { @MainActor in onChange(net) }
         }
