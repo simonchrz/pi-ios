@@ -113,6 +113,18 @@ final class FakeRelay: WebSocketConnector, @unchecked Sendable {
     /// Prompts mit diesem Text lehnt die Session ab (INVALID).
     var rejectedPrompts: Set<String> = []
     var renames: [String] = []
+    /// Resume, Clone, Fork und NavigateTree, in Reihenfolge.
+    var resumedPaths: [String] = []
+    var clones = 0
+    var forks: [String] = []
+    var navigates: [(entryID: String, summarize: Bool)] = []
+    var setModels: [Pirc_V1alpha1_Model] = []
+    var thinkingLevels: [Pirc_V1alpha1_ThinkingLevel] = []
+    var newSessions = 0
+    /// Ob Reload mit INVALID abgewiesen wird.
+    var refuseReload = false
+    /// Ob jeder Stop mit BUSY abgewiesen wird (nie ruhig).
+    var alwaysBusy = false
     /// Weitere Requests, die die Session annimmt.
     var extraRequests: [String] = []
     /// Was ListCommands liefert: Name und Herkunft (1 Extension, 2 Prompt, 3 Skill).
@@ -387,8 +399,13 @@ final class FakeRelay: WebSocketConnector, @unchecked Sendable {
                 past.requestID = lp.requestID
                 for (i, cwd) in ["/Users/simon/src/alt", "/Users/simon/src/neu", "/Users/simon/src/app"].enumerated() {
                     var p = Pirc_V1alpha1_PastSession()
+                    p.path = "/sessions/s\(i).json"
+                    p.sessionID = "sid\(i)"
                     p.cwd = cwd
+                    p.name = i == 0 ? "erste" : ""
+                    p.firstPrompt = i == 0 ? "" : "prompt \(i)"
                     p.modifiedAt = .init(date: Date(timeIntervalSince1970: Double(1000 + i)))
+                    p.messageCount = UInt32(3 + i)
                     past.sessions.append(p)
                 }
                 reply(.pastSessions(past))
@@ -491,6 +508,14 @@ final class FakeRelay: WebSocketConnector, @unchecked Sendable {
                 reply(.accepted(acc))
             case .reload(let rl):
                 reloads += 1
+                if refuseReload {
+                    var e = Pirc_V1alpha1_Error()
+                    e.code = .invalid
+                    e.message = "keine Extensions"
+                    e.requestID = rl.requestID
+                    reply(.error(e))
+                    break
+                }
                 var acc = Pirc_V1alpha1_Accepted()
                 acc.requestID = rl.requestID
                 reply(.accepted(acc))
@@ -528,7 +553,7 @@ final class FakeRelay: WebSocketConnector, @unchecked Sendable {
                 reply(.accepted(acc))
             case .stop(let st):
                 stopCalls += 1
-                if busyOnStop {
+                if busyOnStop || alwaysBusy {
                     busyOnStop = false
                     var e = Pirc_V1alpha1_Error()
                     e.code = .init(rawValue: 8)! // BUSY
@@ -542,6 +567,58 @@ final class FakeRelay: WebSocketConnector, @unchecked Sendable {
                     acc.requestID = st.requestID
                     reply(.accepted(acc))
                 }
+            case .listTree(let lt):
+                var t = Pirc_V1alpha1_Tree()
+                t.requestID = lt.requestID
+                var current = Pirc_V1alpha1_Branch()
+                current.leafID = "leaf-aktuell"
+                current.current = true
+                current.prompt = "aktuelle Frage"
+                current.last = "letzte Antwort"
+                current.messageCount = 6
+                var old = Pirc_V1alpha1_Branch()
+                old.leafID = "leaf-alt"
+                old.current = false
+                old.prompt = "alte Frage"
+                old.last = "alte Antwort"
+                old.messageCount = 4
+                t.branches = [current, old]
+                reply(.tree(t))
+            case .navigateTree(let n):
+                navigates.append((n.entryID, n.summarize))
+                var acc = Pirc_V1alpha1_Accepted()
+                acc.requestID = n.requestID
+                reply(.accepted(acc))
+            case .fork(let f):
+                forks.append(f.entryID)
+                var acc = Pirc_V1alpha1_Accepted()
+                acc.requestID = f.requestID
+                reply(.accepted(acc))
+            case .resume(let r):
+                resumedPaths.append(r.path)
+                var acc = Pirc_V1alpha1_Accepted()
+                acc.requestID = r.requestID
+                reply(.accepted(acc))
+            case .clone(let cl):
+                clones += 1
+                var acc = Pirc_V1alpha1_Accepted()
+                acc.requestID = cl.requestID
+                reply(.accepted(acc))
+            case .setModel(let sm):
+                setModels.append(sm.model)
+                var acc = Pirc_V1alpha1_Accepted()
+                acc.requestID = sm.requestID
+                reply(.accepted(acc))
+            case .setThinkingLevel(let st):
+                thinkingLevels.append(st.level)
+                var acc = Pirc_V1alpha1_Accepted()
+                acc.requestID = st.requestID
+                reply(.accepted(acc))
+            case .newSession(let ns):
+                newSessions += 1
+                var acc = Pirc_V1alpha1_Accepted()
+                acc.requestID = ns.requestID
+                reply(.accepted(acc))
             default:
                 break
             }

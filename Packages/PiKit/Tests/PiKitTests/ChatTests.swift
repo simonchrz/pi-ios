@@ -145,4 +145,139 @@ private func delta(_ id: String, block: UInt32 = 0, text: String? = nil, thinkin
         #expect(chat.items.first?.id == "e-e5")
         #expect(chat.truncated)
     }
+
+    @Test func andereEventsBekommenEigeneEintraege() {
+        var chat = Chat()
+        var compaction = Pirc_V1alpha1_Compaction()
+        compaction.summary = "zusammengefasst"
+        compaction.tokensBefore = 90_000
+        chat.apply(item("e5", .compaction(compaction)))
+        var branch = Pirc_V1alpha1_BranchSummary()
+        branch.summary = "Zweig"
+        chat.apply(item("e6", .branchSummary(branch)))
+        var note = Pirc_V1alpha1_Notification()
+        note.id = "n1"
+        note.level = .init(rawValue: 3)! // error
+        note.text = "etwas ist schiefgelaufen"
+        chat.apply(item("", .notification(note)))
+        var ext = Pirc_V1alpha1_ExtensionMessage()
+        ext.type = "status"
+        ext.text = "extension redet"
+        chat.apply(item("e7", .extensionMessage(ext)))
+
+        guard case .compaction(let sum, let before) = chat.items[0].content else {
+            Issue.record("kein compaction"); return
+        }
+        #expect((sum, before) == ("zusammengefasst", 90_000))
+        guard case .branchSummary(let bs) = chat.items[1].content else {
+            Issue.record("kein branchSummary"); return
+        }
+        #expect(bs == "Zweig")
+        guard case .notification(let level, let text) = chat.items[2].content else {
+            Issue.record("keine notification"); return
+        }
+        #expect(level == .error)
+        #expect(text == "etwas ist schiefgelaufen")
+        #expect(chat.items[2].id == "n-n1")
+        guard case .extensionMessage(let type, let body, _) = chat.items[3].content else {
+            Issue.record("keine extensionMessage"); return
+        }
+        #expect((type, body) == ("status", "extension redet"))
+        #expect(chat.items[3].id == "e-e7")
+        // Die Einträge sind keine Nutzernachrichten.
+        #expect(!chat.items.contains { $0.isUser })
+    }
+
+    @Test func nachrichtenOhneEntryIDBekommenEigeneNummern() {
+        var chat = Chat()
+        chat.apply(item("", user("eine")))
+        chat.apply(item("", user("zwei")))
+        #expect(chat.items.map(\.id) == ["u-1", "u-2"])
+        #expect(chat.items.allSatisfy { $0.isUser })
+    }
+
+    @Test func spaetererToolCallHaeltDasErgebnis() {
+        var chat = Chat()
+        // Ein Ergebnis, das vor seinem Aufruf ankam.
+        var result = Pirc_V1alpha1_ToolResult()
+        result.toolCallID = "c1"
+        result.text = "fertig"
+        chat.apply(item("e1", .toolResult(result)))
+        var call = Pirc_V1alpha1_ToolCall()
+        call.toolCallID = "c1"
+        call.toolName = "bash"
+        call.argumentsJson = "{}"
+        chat.apply(item("", .toolCall(call)))
+        #expect(chat.items.count == 1)
+        guard case .tool(let name, let args, _, let outcome) = chat.items[0].content else {
+            Issue.record("kein tool"); return
+        }
+        #expect(name == "bash")
+        #expect(args == "{}")
+        #expect(outcome?.text == "fertig")
+        // Ein Aufruf ohne eigene Entry-ID bekommt eine Nummer.
+        #expect(chat.items[0].id == "c1")
+    }
+
+    @Test func extensionUiWirdÜbernommenUndLeerBleibtNil() {
+        var chat = Chat()
+        var empty = Pirc_V1alpha1_ExtensionUi()
+        #expect(ExtensionUI(empty) == nil)
+        chat.apply(extensionUI: empty)
+        #expect(chat.extensionUI == nil)
+
+        var ui = Pirc_V1alpha1_ExtensionUi()
+        var w = Pirc_V1alpha1_Widget()
+        w.key = "timer"
+        w.lines = ["00:42"]
+        w.belowEditor = true
+        var s = Pirc_V1alpha1_Status()
+        s.key = "modus"
+        s.text = "denkt nach"
+        ui.widgets = [w]
+        ui.statuses = [s]
+        chat.apply(extensionUI: ui)
+        #expect(chat.extensionUI?.widgets.first?.id == "timer")
+        #expect(chat.extensionUI?.widgets.first?.belowEditor == true)
+        #expect(chat.extensionUI?.statuses.first?.text == "denkt nach")
+        // Ein leerer Aufruf raeumt die ExtensionUI wieder ab.
+        chat.apply(extensionUI: Pirc_V1alpha1_ExtensionUi())
+        #expect(chat.extensionUI == nil)
+    }
+
+    @Test func assistantMessageTraegtModellUndVerbrauch() {
+        var chat = Chat()
+        var m = Pirc_V1alpha1_AssistantMessage()
+        m.messageID = "m1"
+        var b = Pirc_V1alpha1_ContentBlock()
+        b.body = .text("hi")
+        m.content = [b]
+        m.stopReason = .init(rawValue: 4)! // aborted
+        m.errorMessage = "abgebrochen"
+        m.model = Pirc_V1alpha1_Model()
+        m.model.provider = "ollama"
+        m.model.id = "qwen"
+        var usage = Pirc_V1alpha1_Usage()
+        usage.inputTokens = 12
+        usage.outputTokens = 3
+        usage.cost = 0.01
+        m.usage = usage
+        chat.apply(item("e1", .assistantMessage(m)))
+        guard case .assistant(_, _, let stop, let error, let model, let used) = chat.items[0].content else {
+            Issue.record("kein assistant"); return
+        }
+        #expect(stop == .aborted)
+        #expect(error == "abgebrochen")
+        #expect(model?.displayName == "qwen")
+        #expect(used == ChatUsage(input: 12, output: 3, cacheRead: 0, cacheWrite: 0, cost: 0.01))
+    }
+
+    @Test func stopReasonUndStufenBildenRohwerteAb() {
+        #expect(StopReason(.init(rawValue: 2)!) == .length)
+        #expect(StopReason(.init(rawValue: 99)!) == nil)
+        #expect(NotificationLevel(.unspecified) == .info)
+        #expect(NotificationLevel(.init(rawValue: 2)!) == .warning)
+        #expect(NotificationLevel(.init(rawValue: 3)!) == .error)
+        #expect(ContentBlock({ var b = Pirc_V1alpha1_ContentBlock(); return b }()) == nil)
+    }
 }
