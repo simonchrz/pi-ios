@@ -86,6 +86,9 @@ struct ChatTranscript<UserMenu: View>: View {
         }
         .scrollPosition($position)
         .defaultScrollAnchor(.bottom, for: .initialOffset)
+        // Solange man folgt, hält SwiftUI das Ende selbst fest (Streaming,
+        // einklappende Gruppen); Begründung bei `ChatFollow.anchorsEnd`.
+        .defaultScrollAnchor(follow.anchorsEnd ? .bottom : nil, for: .sizeChanges)
         .onScrollGeometryChange(for: Bool.self) { geo in
             ChatFollow.isAtBottom(visibleMaxY: geo.visibleRect.maxY, contentHeight: geo.contentSize.height)
         } action: { _, bottom in
@@ -96,16 +99,16 @@ struct ChatTranscript<UserMenu: View>: View {
         }
         .onScrollGeometryChange(for: Resize.self) { geo in
             Resize(container: geo.containerSize.height, content: geo.contentSize.height,
-                   pastEnd: ChatFollow.isPastEnd(visibleMaxY: geo.visibleRect.maxY,
+                   pastEnd: ChatFollow.isPastEnd(offsetY: geo.contentOffset.y,
+                                                 contentHeight: geo.contentSize.height,
                                                  visibleHeight: geo.visibleRect.height,
-                                                 contentHeight: geo.contentSize.height))
+                                                 insetTop: geo.contentInsets.top,
+                                                 insetBottom: geo.contentInsets.bottom))
         } action: { old, new in
-            // Die gemessene Höhe ist das echte „fertig gerendert“-Zeichen:
-            // Hier zieht es nach, sobald die LazyVStack ihre Zeilen gemessen
-            // hat, statt auf Timer zu warten. Nur bei geänderten Höhen:
-            // `pastEnd` allein wechselt auch beim Nachfedern am Ende.
+            // Nur bei geänderten Höhen: `pastEnd` allein wechselt auch beim
+            // Nachfedern am Ende.
             guard new.container != old.container || new.content != old.content else { return }
-            follow.contentResized(shrank: new.content < old.content, pastEnd: new.pastEnd)
+            follow.contentResized(pastEnd: new.pastEnd)
                 .perform(on: $position, reduceMotion: reduceMotion)
         }
         .onChange(of: session.chat.items.count) { _, new in

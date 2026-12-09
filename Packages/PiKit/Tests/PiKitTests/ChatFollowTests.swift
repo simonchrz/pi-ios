@@ -7,9 +7,12 @@ import Testing
         #expect(!ChatFollow.isAtBottom(visibleMaxY: 951, contentHeight: 1000))
     }
 
-    @Test func wachsenderInhaltZiehtNachSolangeManFolgt() {
+    /// Solange man folgt, hält der Anker das Ende; eine Größenänderung
+    /// allein scrollt nie (das schaukelte sich mit der LazyVStack auf).
+    @Test func folgenHältDasEndeÜberDenAnker() {
         let f = ChatFollow()
-        #expect(f.contentResized() == .toEndAnimated)
+        #expect(f.anchorsEnd)
+        #expect(f.contentResized(pastEnd: false) == .stay)
     }
 
     @Test func eigenesHochscrollenBeendetDasFolgen() {
@@ -18,7 +21,8 @@ import Testing
         f.bottomChanged(false)
         f.phaseChanged(to: .idle)
         #expect(!f.following)
-        #expect(f.contentResized() == .stay)
+        #expect(!f.anchorsEnd)
+        #expect(f.contentResized(pastEnd: false) == .stay)
     }
 
     @Test func zurückNachUntenFolgtWieder() {
@@ -34,7 +38,7 @@ import Testing
         var f = ChatFollow()
         f.bottomChanged(false)
         #expect(f.following)
-        #expect(f.contentResized() == .toEndAnimated)
+        #expect(f.anchorsEnd)
     }
 
     @Test func programmatischesScrollenKurzVorDemEndeBeendetDasFolgenNicht() {
@@ -48,7 +52,7 @@ import Testing
     @Test func währendSimonScrolltZiehtNichtsNach() {
         var f = ChatFollow()
         f.phaseChanged(to: .user)
-        #expect(f.contentResized() == .stay)
+        #expect(f.contentResized(pastEnd: true) == .stay)
     }
 
     @Test func beimÖffnenImmerAnsEnde() {
@@ -95,23 +99,10 @@ import Testing
     @Test func sprungUndZumEndeKnopf() {
         var f = ChatFollow()
         f.jumped()
-        #expect(f.contentResized() == .stay)
+        #expect(!f.anchorsEnd)
         let s9 = f.jumpToEnd()
         #expect(s9 == .toEndAnimated)
-        #expect(f.contentResized() == .toEndAnimated)
-    }
-
-    /// Klappen Zeilen in eine Tool-Gruppe, schrumpft der Verlauf: sofort ans
-    /// Ende, sonst steht unten kurz eine Lücke, die erst animiert zugeht.
-    @Test func schrumpfenderInhaltSpringtSofortAnsEnde() {
-        var f = ChatFollow()
-        #expect(f.contentResized(shrank: true) == .toEnd)
-        #expect(f.contentResized(shrank: false) == .toEndAnimated)
-        f.jumped()
-        #expect(f.contentResized(shrank: true) == .stay)
-        _ = f.jumpToEnd()
-        f.phaseChanged(to: .user)
-        #expect(f.contentResized(shrank: true) == .stay)
+        #expect(f.anchorsEnd)
     }
 
     /// Schrumpft der Verlauf unter die Ansicht, während man oben liest
@@ -120,16 +111,25 @@ import Testing
     @Test func hinterDemEndeImmerZurück() {
         var f = ChatFollow()
         f.jumped()
-        #expect(f.contentResized(shrank: true, pastEnd: true) == .toEnd)
+        #expect(f.contentResized(pastEnd: true) == .toEnd)
         #expect(!f.following)
         f.phaseChanged(to: .user)
-        #expect(f.contentResized(shrank: true, pastEnd: true) == .stay)
+        #expect(f.contentResized(pastEnd: true) == .stay)
     }
 
+    /// Gemessen im Simulator: 874 hoch, Insets 62 oben (Navigationsleiste)
+    /// und 144 unten (Eingabefeld). Das normale Ende liegt bei
+    /// 85607 + 144 − 874 = 84877.
     @Test func hinterDemEnde() {
-        #expect(ChatFollow.isPastEnd(visibleMaxY: 1200, visibleHeight: 700, contentHeight: 1000))
-        #expect(!ChatFollow.isPastEnd(visibleMaxY: 1001, visibleHeight: 700, contentHeight: 1000))
-        // Kurzer Verlauf füllt den Bildschirm nicht: keine Lücke.
-        #expect(!ChatFollow.isPastEnd(visibleMaxY: 700, visibleHeight: 700, contentHeight: 300))
+        func past(_ y: Double, content: Double = 85607) -> Bool {
+            ChatFollow.isPastEnd(offsetY: y, contentHeight: content, visibleHeight: 874, insetTop: 62, insetBottom: 144)
+        }
+        #expect(!past(84877))
+        #expect(!past(84878))
+        #expect(past(84879))
+        #expect(past(102328, content: 102596 - 2000))
+        // Kurzer Verlauf füllt den Bildschirm nicht: oben ist auch das Ende.
+        #expect(!past(-62, content: 300))
+        #expect(past(200, content: 300))
     }
 }

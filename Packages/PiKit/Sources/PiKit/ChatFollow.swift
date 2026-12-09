@@ -59,28 +59,35 @@ public struct ChatFollow: Equatable, Sendable {
         if new == .idle, old != .animating { following = atBottom }
     }
 
-    /// Inhalt oder sichtbare Höhe haben sich geändert (Streaming, Nachmessen
-    /// der Zeilen, Tastatur): unten bleiben, wenn man folgt. Wächst der
-    /// Inhalt, zieht es sanft nach. Schrumpft er (Zeilen klappen in eine
-    /// Tool-Gruppe), stünde unten eine Lücke, die eine Animation erst
-    /// sichtbar zuzieht: dann sofort ans Ende.
-    ///
-    /// `pastEnd`: Die sichtbare Unterkante steht hinter dem Ende des
-    /// Inhalts. Dann zeigt der Verlauf nur leere Fläche; zurück ans Ende
-    /// geht es auch, wenn man nicht folgt. Nur nicht, solange Simon selbst
+    /// Ob das ScrollView bei Größenänderungen das Ende festhält
+    /// (`defaultScrollAnchor(.bottom, for: .sizeChanges)`). Solange man
+    /// folgt, hält SwiftUI selbst unten, ob Text nachwächst oder Zeilen in
+    /// eine Tool-Gruppe klappen. Ein `scrollTo` je Höhenänderung schaukelte
+    /// sich mit der LazyVStack auf: Jeder Sprung ans Ende lässt sie andere
+    /// Zeilen messen, ihre geschätzte Gesamthöhe ändert sich, das meldet die
+    /// nächste Größenänderung, und so weiter, viele Male pro Sekunde. Liest
+    /// man weiter oben, hält nichts das Ende: Eine angetippte Kopfzeile
+    /// bleibt, wo sie ist.
+    public var anchorsEnd: Bool { following }
+
+    /// Inhalt oder sichtbare Höhe haben sich geändert. Unten bleiben
+    /// erledigt der Anker (`anchorsEnd`); hier bleibt nur der Fall, dass die
+    /// Ansicht hinter dem Ende steht (`isPastEnd`), etwa nach dem Zuklappen
+    /// einer Gruppe, während man nicht folgte: Dann zeigt der Verlauf nur
+    /// leere Fläche, also zurück ans Ende. Nur nicht, solange Simon selbst
     /// scrollt (Nachfedern am Ende).
-    public func contentResized(shrank: Bool = false, pastEnd: Bool = false) -> Scroll {
-        guard phase != .user else { return .stay }
-        if pastEnd { return .toEnd }
-        guard following else { return .stay }
-        return shrank ? .toEnd : .toEndAnimated
+    public func contentResized(pastEnd: Bool) -> Scroll {
+        pastEnd && phase != .user ? .toEnd : .stay
     }
 
-    /// Ob die sichtbare Unterkante hinter dem Ende des Inhalts steht
-    /// (gleiche Messung wie `isAtBottom`). Ein kurzer Verlauf, der nicht
-    /// den Bildschirm füllt, steht nie dahinter.
-    public static func isPastEnd(visibleMaxY: Double, visibleHeight: Double, contentHeight: Double) -> Bool {
-        contentHeight > visibleHeight && visibleMaxY > contentHeight + 1
+    /// Ob die Ansicht hinter dem Ende des Inhalts steht: Der Versatz liegt
+    /// über dem größten, den das ScrollView selbst zuließe. Die Insets
+    /// zählen mit, sonst gälte schon das normale Ende über dem Eingabefeld
+    /// (unteres Inset) als dahinter. Ein kurzer Verlauf steht nie dahinter.
+    public static func isPastEnd(offsetY: Double, contentHeight: Double, visibleHeight: Double,
+                                 insetTop: Double, insetBottom: Double) -> Bool {
+        let maxOffset = max(contentHeight + insetBottom - visibleHeight, -insetTop)
+        return offsetY > maxOffset + 1
     }
 
     /// Die Zahl der Einträge hat sich geändert. Beim Wiederbetreten kommt
