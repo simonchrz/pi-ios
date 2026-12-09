@@ -42,6 +42,14 @@ final class URLSessionSocket: WebSocket, @unchecked Sendable {
     private let task: URLSessionWebSocketTask
     private let session: URLSession
 
+    /// Der WebSocket-Endgrund als SocketClosed; nil, wenn das URLSession
+    /// noch keinen Close-Code kennt (dann gilt der eigene Fehler).
+    static func closed(code: URLSessionWebSocketTask.CloseCode, reason: Data?) -> SocketClosed? {
+        guard code != .invalid else { return nil }
+        let text = reason.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+        return SocketClosed(code: code.rawValue, reason: text)
+    }
+
     init(url: URL, maxMessageBytes: Int) {
         let config = URLSessionConfiguration.default
         config.waitsForConnectivity = false
@@ -68,9 +76,8 @@ final class URLSessionSocket: WebSocket, @unchecked Sendable {
             @unknown default: return Data()
             }
         } catch {
-            if task.closeCode != .invalid {
-                let reason = task.closeReason.flatMap { String(data: $0, encoding: .utf8) } ?? ""
-                throw SocketClosed(code: task.closeCode.rawValue, reason: reason)
+            if let closed = Self.closed(code: task.closeCode, reason: task.closeReason) {
+                throw closed
             }
             throw error
         }
