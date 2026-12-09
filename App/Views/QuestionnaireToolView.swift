@@ -1,9 +1,9 @@
 import PiKit
 import SwiftUI
 
-/// Ein Fragebogen-Aufruf im Verlauf: die Fragen mit ihren Optionen, nach
-/// der Antwort die gewählte Option markiert. Beantwortet wird er im Kasten
-/// über dem Eingabefeld (QuestionCard), nicht hier.
+/// Ein Fragebogen-Aufruf im Verlauf. Offen nur ein Hinweis, denn
+/// beantwortet wird im Kasten über dem Eingabefeld (QuestionCard); danach
+/// die Fragen mit ihren Optionen und der gewählten markiert.
 struct QuestionnaireToolView: View {
     let call: QuestionnaireCall
     let outcome: ToolOutcome?
@@ -13,8 +13,12 @@ struct QuestionnaireToolView: View {
         let answers = outcome.map { call.answers(in: $0.text) } ?? []
         VStack(alignment: .leading, spacing: 10) {
             header
-            ForEach(Array(call.questions.enumerated()), id: \.offset) { i, question in
-                questionView(question, answer: i < answers.count ? answers[i] : nil)
+            // Offen steht der Fragebogen schon im Kasten über dem
+            // Eingabefeld; hier nur der Hinweis, sonst wäre er doppelt da.
+            if outcome != nil {
+                ForEach(Array(call.questions.enumerated()), id: \.offset) { i, question in
+                    questionView(question, answer: i < answers.count ? answers[i] : nil)
+                }
             }
             footer(answers)
         }
@@ -85,7 +89,10 @@ struct QuestionnaireToolView: View {
                 Text(outcome.text).font(.caption).foregroundStyle(.secondary)
             }
         } else {
-            Label("Wartet auf Antwort", systemImage: "hourglass")
+            let count = call.questions.count
+            Label(count == 1 ? "Wartet auf deine Antwort – unten über dem Eingabefeld"
+                             : "\(count) Fragen warten auf deine Antwort – unten über dem Eingabefeld",
+                  systemImage: "hourglass")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
