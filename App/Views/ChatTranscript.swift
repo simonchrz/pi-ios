@@ -94,14 +94,18 @@ struct ChatTranscript<UserMenu: View>: View {
         .onScrollPhaseChange { _, phase in
             follow.phaseChanged(to: phase == .idle ? .idle : phase == .animating ? .animating : .user)
         }
-        .onScrollGeometryChange(for: CGSize.self) { geo in
-            CGSize(width: geo.containerSize.height, height: geo.contentSize.height)
+        .onScrollGeometryChange(for: Resize.self) { geo in
+            Resize(container: geo.containerSize.height, content: geo.contentSize.height,
+                   pastEnd: ChatFollow.isPastEnd(visibleMaxY: geo.visibleRect.maxY,
+                                                 visibleHeight: geo.visibleRect.height,
+                                                 contentHeight: geo.contentSize.height))
         } action: { old, new in
             // Die gemessene Höhe ist das echte „fertig gerendert“-Zeichen:
             // Hier zieht es nach, sobald die LazyVStack ihre Zeilen gemessen
-            // hat, statt auf Timer zu warten.
-            guard new != old else { return }
-            follow.contentResized(shrank: new.height < old.height)
+            // hat, statt auf Timer zu warten. Nur bei geänderten Höhen:
+            // `pastEnd` allein wechselt auch beim Nachfedern am Ende.
+            guard new.container != old.container || new.content != old.content else { return }
+            follow.contentResized(shrank: new.content < old.content, pastEnd: new.pastEnd)
                 .perform(on: $position, reduceMotion: reduceMotion)
         }
         .onChange(of: session.chat.items.count) { _, new in
@@ -182,6 +186,14 @@ struct ChatTranscript<UserMenu: View>: View {
             try? await Task.sleep(for: .seconds(2))
             if jumpTarget == target { jumpTarget = nil }
         }
+    }
+
+    /// Was beim Nachziehen zählt: sichtbare Höhe, Inhaltshöhe und ob die
+    /// Ansicht hinter dem Ende des Inhalts steht.
+    private struct Resize: Equatable {
+        var container: Double
+        var content: Double
+        var pastEnd: Bool
     }
 
     private static func label(_ activity: ChatRow.Activity) -> String {

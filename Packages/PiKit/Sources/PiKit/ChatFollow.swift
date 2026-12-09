@@ -64,9 +64,23 @@ public struct ChatFollow: Equatable, Sendable {
     /// Inhalt, zieht es sanft nach. Schrumpft er (Zeilen klappen in eine
     /// Tool-Gruppe), stünde unten eine Lücke, die eine Animation erst
     /// sichtbar zuzieht: dann sofort ans Ende.
-    public func contentResized(shrank: Bool = false) -> Scroll {
-        guard following, phase != .user else { return .stay }
+    ///
+    /// `pastEnd`: Die sichtbare Unterkante steht hinter dem Ende des
+    /// Inhalts. Dann zeigt der Verlauf nur leere Fläche; zurück ans Ende
+    /// geht es auch, wenn man nicht folgt. Nur nicht, solange Simon selbst
+    /// scrollt (Nachfedern am Ende).
+    public func contentResized(shrank: Bool = false, pastEnd: Bool = false) -> Scroll {
+        guard phase != .user else { return .stay }
+        if pastEnd { return .toEnd }
+        guard following else { return .stay }
         return shrank ? .toEnd : .toEndAnimated
+    }
+
+    /// Ob die sichtbare Unterkante hinter dem Ende des Inhalts steht
+    /// (gleiche Messung wie `isAtBottom`). Ein kurzer Verlauf, der nicht
+    /// den Bildschirm füllt, steht nie dahinter.
+    public static func isPastEnd(visibleMaxY: Double, visibleHeight: Double, contentHeight: Double) -> Bool {
+        contentHeight > visibleHeight && visibleMaxY > contentHeight + 1
     }
 
     /// Die Zahl der Einträge hat sich geändert. Beim Wiederbetreten kommt

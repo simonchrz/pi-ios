@@ -113,4 +113,23 @@ import Testing
         f.phaseChanged(to: .user)
         #expect(f.contentResized(shrank: true) == .stay)
     }
+
+    /// Schrumpft der Verlauf unter die Ansicht, während man oben liest
+    /// (etwa ein aufgeklappter Gedanke rutscht in die Gruppe), stünde nur
+    /// leere Fläche da: zurück ans Ende, auch ohne Folgen.
+    @Test func hinterDemEndeImmerZurück() {
+        var f = ChatFollow()
+        f.jumped()
+        #expect(f.contentResized(shrank: true, pastEnd: true) == .toEnd)
+        #expect(!f.following)
+        f.phaseChanged(to: .user)
+        #expect(f.contentResized(shrank: true, pastEnd: true) == .stay)
+    }
+
+    @Test func hinterDemEnde() {
+        #expect(ChatFollow.isPastEnd(visibleMaxY: 1200, visibleHeight: 700, contentHeight: 1000))
+        #expect(!ChatFollow.isPastEnd(visibleMaxY: 1001, visibleHeight: 700, contentHeight: 1000))
+        // Kurzer Verlauf füllt den Bildschirm nicht: keine Lücke.
+        #expect(!ChatFollow.isPastEnd(visibleMaxY: 700, visibleHeight: 700, contentHeight: 300))
+    }
 }
