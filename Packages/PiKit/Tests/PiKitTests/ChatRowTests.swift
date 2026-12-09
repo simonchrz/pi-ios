@@ -22,6 +22,25 @@ import Testing
         ChatItem(id: id, content: .user(text: "los", images: [], attachments: [], requestID: nil))
     }
 
+    private func questionnaire(_ id: String, done: Bool = true) -> ChatItem {
+        ChatItem(id: id, content: .tool(name: "questionnaire", arguments: #"{"questions":[]}"#, progress: nil,
+                                        outcome: done ? ToolOutcome(text: "Q1: user wrote: x", isError: false) : nil))
+    }
+
+    @Test func fragebogenStehtImmerAllein() {
+        // Mitten in der Arbeit: trennt die Gruppe, statt hineinzurutschen.
+        let items = [user("u"), tool("t1"), tool("t2"), questionnaire("q"), tool("t3"), tool("t4"), say("a")]
+        #expect(ChatRow.rows(of: items, working: false).map(\.id) == ["u", "group-t1", "q", "group-t3", "a"])
+        // Erzähltext vor dem Fragebogen bleibt sichtbar (folgt kein Tool der Gruppe).
+        let told = [user("u"), tool("t1"), tool("t2"), say("s"), questionnaire("q")]
+        #expect(ChatRow.rows(of: told, working: false).map(\.id) == ["u", "group-t1", "s", "q"])
+    }
+
+    @Test func laufenderFragebogenNachGruppe() {
+        let items = [user("u"), tool("t1"), tool("t2"), questionnaire("q", done: false)]
+        #expect(ChatRow.rows(of: items, working: true).map(\.id) == ["u", "group-t1", "q"])
+    }
+
     @Test func zweiFertigeAufrufeWerdenEineGruppe() {
         let items = [user("u"), tool("t1"), tool("t2"), say("a")]
         #expect(ChatRow.rows(of: items, working: false).map(\.id) == ["u", "group-t1", "a"])

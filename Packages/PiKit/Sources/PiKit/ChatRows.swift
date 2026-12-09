@@ -17,7 +17,8 @@ public enum ChatRow: Identifiable, Equatable, Sendable {
 
     /// Die Einträge als Zeilen. Aufeinanderfolgende Tool-Aufrufe ab zwei
     /// werden eine Gruppe; Gedanken dazwischen und Erzähltext, auf den
-    /// weitere Aufrufe folgen, gehören dazu. Läuft die Arbeit (`working`),
+    /// weitere Aufrufe folgen, gehören dazu. Fragebögen
+    /// (`QuestionnaireCall`) stehen immer allein und trennen Gruppen. Läuft die Arbeit (`working`),
     /// steht der gerade laufende Aufruf als eigene Zeile hinter der Gruppe.
     public static func rows(of items: [ChatItem], working: Bool) -> [ChatRow] {
         var out: [ChatRow] = []
@@ -45,6 +46,11 @@ public enum ChatRow: Identifiable, Equatable, Sendable {
 
         for (index, item) in items.enumerated() {
             switch item.content {
+            case .tool(let name, _, _, _) where QuestionnaireCall.isQuestionnaire(tool: name):
+                // Ein Fragebogen ist Gespräch mit Simon, keine Arbeit: eigene
+                // Zeile, nie eingeklappt in eine Gruppe.
+                flush()
+                out.append(.item(item))
             case .tool:
                 group.append(item)
             case .assistant(let blocks, _, _, _, _, _) where isThinkingOnly(blocks):
@@ -81,12 +87,14 @@ public enum ChatRow: Identifiable, Equatable, Sendable {
         }?.id
     }
 
-    /// Ob hinter `index` noch ein Tool-Aufruf folgt (Gedanken zählen nicht).
+    /// Ob hinter `index` noch ein Tool-Aufruf folgt (Gedanken zählen nicht,
+    /// Fragebögen beenden die Suche).
     private static func hasToolAhead(_ items: [ChatItem], after index: Int) -> Bool {
         for item in items.dropFirst(index + 1) {
             switch item.content {
-            case .tool:
-                return true
+            case .tool(let name, _, _, _):
+                // Ein Fragebogen ist keine weitere Arbeit.
+                return !QuestionnaireCall.isQuestionnaire(tool: name)
             case .assistant(let blocks, _, _, _, _, _) where isThinkingOnly(blocks):
                 continue
             default:
