@@ -85,7 +85,12 @@ große eingefügte Texte werden zugeklappt dargestellt.
   gehen beim nächsten `make` verloren.
 - Logik gehört in `Packages/PiKit` (testbar), nicht in die App-Views.
   Beispiele: `ComposerDraft` (Eingabefeld), `ChatFollow` (wann der Chat
-  ans Ende scrollt), `ChatRow` (Tool-Gruppen).
+  ans Ende scrollt), `ChatRow` (Tool-Gruppen), `ToolDisplay` (wie ein
+  Tool-Aufruf und ein Fragebogen im Verlauf erscheinen, `DurationText`).
+- Darstellungslogik zusätzlich mit erzeugten Eingaben testen (fester Seed,
+  `SeededRandom`): `ChatRowPropertyTests` (Regeln für jeden Verlauf),
+  `MarkdownFuzzTests` (Parser), `ToolDisplayTests`. Schlägt ein Fall fehl,
+  steht der Seed in der Meldung; daraus einen Beispiel-Test machen.
 - `PiClient` ist auf mehrere Dateien verteilt: `PiClient.swift` (Zustand,
   Kopplung, Verbindung, Frames), `+Sessions` (öffnen, Verlauf, Events),
   `+Requests` (Requests und Aktionen), `+Launch` (neue Agents),

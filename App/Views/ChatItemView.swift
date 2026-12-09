@@ -15,9 +15,10 @@ struct ChatItemView: View, Equatable {
         case .assistant(let blocks, let streaming, let stop, let error, _, _):
             AssistantView(blocks: blocks, streaming: streaming, stop: stop, error: error)
         case .tool(let name, let arguments, let progress, let outcome):
-            if let call = QuestionnaireCall(tool: name, arguments: arguments) {
-                QuestionnaireToolView(call: call, outcome: outcome, start: item.at)
-            } else {
+            switch ToolDisplay(name: name, arguments: arguments, outcome: outcome) {
+            case .questionnaire(let call, let state):
+                QuestionnaireToolView(call: call, state: state, durationMs: outcome?.durationMs, start: item.at)
+            case .tool:
                 ToolView(name: name, arguments: arguments, progress: progress, outcome: outcome, start: item.at)
             }
         case .compaction(let summary, let tokensBefore):
@@ -279,20 +280,7 @@ struct ToolGroupView: View {
     /// die Phasendauer inklusive der Denkpausen dazwischen. Nicht die
     /// Länge des einzelnen schnellsten Befehls.
     private static func took(_ items: [ChatItem]) -> String {
-        var start: Date?
-        var finish: Date?
-        for item in items {
-            var end = item.at
-            if case .tool(_, _, _, let outcome) = item.content,
-               let outcome, let ms = outcome.durationMs {
-                end = item.at.addingTimeInterval(Double(ms) / 1000)
-            }
-            if start == nil || item.at < start! { start = item.at }
-            if finish == nil || end > finish! { finish = end }
-        }
-        guard let start, let finish else { return "" }
-        let ms = max(0, Int((finish.timeIntervalSince(start) * 1000).rounded()))
-        return ToolView.took(UInt32(clamping: ms))
+        DurationText.span(of: items).map(DurationText.short) ?? ""
     }
 }
 
@@ -335,7 +323,7 @@ struct ToolView: View {
                             .lineLimit(1)
                     } else {
                         Text(name.isEmpty ? "Tool" : name).font(.footnote.bold())
-                        Text(Self.summary(name: name, arguments: arguments))
+                        Text(ToolDisplay.summary(arguments: arguments))
                             .font(.footnote.monospaced())
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
@@ -374,17 +362,6 @@ struct ToolView: View {
         }
     }
 
-    /// Das Wichtigste der Argumente in einer Zeile: Befehl oder Pfad.
-    static func summary(name: String, arguments: String) -> String {
-        guard let data = arguments.data(using: .utf8),
-              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-        else { return arguments }
-        for key in ["command", "path", "file_path", "pattern", "query", "url"] {
-            if let v = obj[key] as? String { return v.replacingOccurrences(of: "\n", with: " ⏎ ") }
-        }
-        return obj.values.compactMap { $0 as? String }.first ?? ""
-    }
-
     static func pretty(_ json: String) -> String {
         guard let data = json.data(using: .utf8),
               let obj = try? JSONSerialization.jsonObject(with: data),
@@ -401,13 +378,9 @@ struct ToolView: View {
         return all.prefix(lines).joined(separator: "\n") + "\n… \(all.count - lines) weitere Zeilen"
     }
 
-    /// Dauer kurz: „1.2s“, „42s“, „54m 2s“, „1h 3m“.
+    /// Dauer kurz: „1.2s“, „42s“, „54m 2s“, „1h 3m“ (`DurationText`).
     static func took(_ ms: UInt32) -> String {
-        if ms < 10_000 { return String(format: "%.1fs", Double(ms) / 1000) }
-        let s = Int(ms / 1000)
-        if s < 60 { return "\(s)s" }
-        if s < 3600 { return "\(s / 60)m \(s % 60)s" }
-        return "\(s / 3600)h \(s % 3600 / 60)m"
+        DurationText.short(ms: ms)
     }
 }
 

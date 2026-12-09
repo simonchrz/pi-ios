@@ -24,10 +24,22 @@ import Testing
     func rendert(_ text: String?) throws {
         let call = try #require(QuestionnaireCall(tool: "questionnaire", arguments: Self.args))
         let outcome = text.map { ToolOutcome(text: $0, isError: false, durationMs: 1200) }
-        let size = MarkdownRenderTests.render(QuestionnaireToolView(call: call, outcome: outcome, start: .now))
+        let state = QuestionnaireState(call: call, outcome: outcome)
+        let size = MarkdownRenderTests.render(QuestionnaireToolView(call: call, state: state,
+                                                                    durationMs: outcome?.durationMs, start: .now))
         // Offen nur Kopf und Hinweis (die Fragen stehen in der QuestionCard).
         #expect(size.height > (text == nil ? 30 : 60))
         #expect(size.width <= MarkdownRenderTests.width + 0.5)
+    }
+
+    /// Offen stehen die Fragen in der Antwortkarte über dem Eingabefeld; der
+    /// Verlauf zeigt dann nur den Hinweis und ist deutlich niedriger.
+    @Test func offenNichtDoppelt() throws {
+        let call = try #require(QuestionnaireCall(tool: "questionnaire", arguments: Self.args))
+        let open = MarkdownRenderTests.render(QuestionnaireToolView(call: call, state: .waiting, start: .now))
+        let answered = MarkdownRenderTests.render(QuestionnaireToolView(
+            call: call, state: .answered([.options([1]), .text("morgen")]), durationMs: 1200, start: .now))
+        #expect(open.height + 40 < answered.height)
     }
 
     @Test func dauer() {
@@ -39,8 +51,8 @@ import Testing
 
     @Test func fehlerRendert() throws {
         let call = try #require(QuestionnaireCall(tool: "questionnaire", arguments: Self.args))
-        let size = MarkdownRenderTests.render(QuestionnaireToolView(
-            call: call, outcome: ToolOutcome(text: "Error: UI not available", isError: true), start: .now))
+        let state = QuestionnaireState(call: call, outcome: ToolOutcome(text: "Error: UI not available", isError: true))
+        let size = MarkdownRenderTests.render(QuestionnaireToolView(call: call, state: state, start: .now))
         #expect(size.height > 60)
     }
 

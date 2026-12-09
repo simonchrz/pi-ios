@@ -110,6 +110,26 @@ import UIKit
                              outcome: ToolOutcome(text: "ok", isError: false, durationMs: 1200, exitCode: 0)))
     }
 
+    /// Zufällige Texte aus den heiklen Bausteinen (wie `MarkdownFuzzTests`
+    /// in PiKit, dort 10 000 Fälle nur im Parser) wirklich durch SwiftUI:
+    /// kein Absturz, nie breiter als das Telefon. Fester Seed, damit ein
+    /// Fehler reproduzierbar ist.
+    @Test func zufälligeTexteRendern() {
+        let pieces = ["wort", " ", "\n", "\n\n", "\r\n", "|", " | ", "|---|---|", "-", "\\|", "`", "```",
+                      "```swift", "````", "## ", "**", "*", "[a](https://x.y)", "ä", "🧪", "👩‍💻", "日本",
+                      String(repeating: "lang", count: 60)]
+        var state: UInt64 = 2026
+        func next(_ n: Int) -> Int {
+            state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return Int((state >> 33) % UInt64(n))
+        }
+        for index in 0..<200 {
+            let text = (0..<next(50)).map { _ in pieces[next(pieces.count)] }.joined()
+            let size = Self.render(MarkdownText(text: text))
+            #expect(size.width <= Self.width + 0.5, "Fall \(index): \(text.debugDescription)")
+        }
+    }
+
     /// `ImageRenderer` erzeugt ein Bild in voller Breite.
     @Test func imageRendererZeichnetMarkdown() throws {
         let renderer = ImageRenderer(content: MarkdownText(text: "# Titel\n\nAbsatz mit **fett**.")

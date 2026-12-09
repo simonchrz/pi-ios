@@ -13,7 +13,15 @@ public enum MarkdownBlock: Equatable, Sendable {
     case table(header: [String], rows: [[String]])
 
     public static func parse(_ text: String) -> [MarkdownBlock] {
-        scan(text[...]).blocks
+        scan(normalizedLineEnds(text)[...]).blocks
+    }
+
+    /// CRLF und einzelnes CR als Zeilenende wie LF. Ohne das bliebe Text mit
+    /// CRLF ein einziger Absatz: In Swift ist „\r\n“ ein Zeichen und trennt
+    /// beim Zerlegen an „\n“ keine Zeilen.
+    static func normalizedLineEnds(_ text: String) -> String {
+        guard text.utf8.contains(13) else { return text }
+        return text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
     }
 
     /// Wie `parse`, dazu die letzte Stelle, an der das Lesen ohne Zustand neu
@@ -24,6 +32,10 @@ public enum MarkdownBlock: Equatable, Sendable {
         var para: [Substring] = []
         var tableBuf: [Substring] = []
         var code: [Substring]?
+        /// Länge des öffnenden Zauns: Nur ein Zaun aus mindestens so vielen
+        /// Backticks schließt den Codeblock (wie in GFM). So kann ein Block
+        /// mit vier Backticks ``` enthalten.
+        var fence = 0
         var language = ""
         var offset = 0
         var safe = (utf8: 0, count: 0)
@@ -69,7 +81,9 @@ public enum MarkdownBlock: Equatable, Sendable {
             offset += line.utf8.count + 1
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             if code != nil {
-                if trimmed.hasPrefix("```") {
+                // Ein schließender Zaun besteht nur aus Backticks; „```swift“
+                // mitten im Block ist Inhalt, kein Ende.
+                if trimmed.count >= fence, trimmed.allSatisfy({ $0 == "`" }) {
                     out.append(.code(language: language, code: code!.joined(separator: "\n")))
                     code = nil
                 } else {
@@ -79,7 +93,8 @@ public enum MarkdownBlock: Equatable, Sendable {
             }
             if trimmed.hasPrefix("```") {
                 flush()
-                language = String(trimmed.dropFirst(3)).trimmingCharacters(in: .whitespaces)
+                fence = trimmed.prefix { $0 == "`" }.count
+                language = String(trimmed.dropFirst(fence)).trimmingCharacters(in: .whitespaces)
                 code = []
             } else if let level = headingLevel(trimmed) {
                 flush()
@@ -166,7 +181,8 @@ public final class MarkdownParser {
 
     public init() {}
 
-    public func blocks(for new: String) -> [MarkdownBlock] {
+    public func blocks(for raw: String) -> [MarkdownBlock] {
+        let new = MarkdownBlock.normalizedLineEnds(raw)
         if new.utf8.count == text.utf8.count, new == text { return last }
         let keeps = stableUTF8 > 0 && new.utf8.count >= stableUTF8
             && new.utf8.prefix(stableUTF8).elementsEqual(text.utf8.prefix(stableUTF8))

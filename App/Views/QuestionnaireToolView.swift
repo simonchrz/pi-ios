@@ -3,24 +3,25 @@ import SwiftUI
 
 /// Ein Fragebogen-Aufruf im Verlauf. Offen nur ein Hinweis, denn
 /// beantwortet wird im Kasten über dem Eingabefeld (QuestionCard); danach
-/// die Fragen mit ihren Optionen und der gewählten markiert.
+/// die Fragen mit ihren Optionen und der gewählten markiert. Was wann
+/// sichtbar ist, entscheidet `QuestionnaireState` (PiKit, getestet).
 struct QuestionnaireToolView: View {
     let call: QuestionnaireCall
-    let outcome: ToolOutcome?
+    let state: QuestionnaireState
+    /// Dauer des fertigen Aufrufs, wie pi sie meldet.
+    var durationMs: UInt32?
     let start: Date
 
     var body: some View {
-        let answers = outcome.map { call.answers(in: $0.text) } ?? []
+        let answers = state.answers
         VStack(alignment: .leading, spacing: 10) {
             header
-            // Offen steht der Fragebogen schon im Kasten über dem
-            // Eingabefeld; hier nur der Hinweis, sonst wäre er doppelt da.
-            if outcome != nil {
+            if state.showsQuestions {
                 ForEach(Array(call.questions.enumerated()), id: \.offset) { i, question in
                     questionView(question, answer: i < answers.count ? answers[i] : nil)
                 }
             }
-            footer(answers)
+            footer
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -32,10 +33,10 @@ struct QuestionnaireToolView: View {
             Label("Fragebogen", systemImage: "questionmark.bubble")
                 .font(.footnote.bold())
             Spacer(minLength: 0)
-            if let ms = outcome?.durationMs {
-                Text(ToolView.took(ms)).font(.caption2).foregroundStyle(.tertiary)
-            } else if outcome == nil {
+            if state == .waiting {
                 RunningClock(start: start)
+            } else if let durationMs {
+                Text(ToolView.took(durationMs)).font(.caption2).foregroundStyle(.tertiary)
             }
         }
     }
@@ -73,28 +74,31 @@ struct QuestionnaireToolView: View {
         if case .options(let picked) = answer { picked.contains(index) } else { false }
     }
 
-    @ViewBuilder private func footer(_ answers: [QuestionnaireCall.Answer?]) -> some View {
-        if let outcome {
-            if outcome.isError {
-                Label(outcome.text.isEmpty ? "Fehlgeschlagen" : outcome.text, systemImage: "xmark.circle.fill")
-                    .font(.caption)
-                    .foregroundStyle(.red)
-                    .lineLimit(4)
-            } else if QuestionnaireCall.isCancelled(outcome.text) {
-                Label("Abgebrochen", systemImage: "xmark.circle")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            } else if answers.allSatisfy({ $0 == nil }), !outcome.text.isEmpty {
-                // Ergebnis in unbekanntem Format (z. B. ask_user_question): wie es ist.
-                Text(outcome.text).font(.caption).foregroundStyle(.secondary)
-            }
-        } else {
+    @ViewBuilder private var footer: some View {
+        switch state {
+        case .waiting:
             let count = call.questions.count
             Label(count == 1 ? "Wartet auf deine Antwort – unten über dem Eingabefeld"
                              : "\(count) Fragen warten auf deine Antwort – unten über dem Eingabefeld",
                   systemImage: "hourglass")
                 .font(.caption)
                 .foregroundStyle(.secondary)
+        case .answered:
+            EmptyView()
+        case .cancelled:
+            Label("Abgebrochen", systemImage: "xmark.circle")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        case .failed(let message):
+            Label(message, systemImage: "xmark.circle.fill")
+                .font(.caption)
+                .foregroundStyle(.red)
+                .lineLimit(4)
+        case .unparsed(let text):
+            // Ergebnis in unbekanntem Format (z. B. ask_user_question): wie es ist.
+            if !text.isEmpty {
+                Text(text).font(.caption).foregroundStyle(.secondary)
+            }
         }
     }
 }

@@ -24,14 +24,17 @@ public enum ChatRow: Identifiable, Equatable, Sendable {
         var out: [ChatRow] = []
         var group: [ChatItem] = []
 
-        func flush() {
+        /// `atEnd`: die letzte Gruppe des Verlaufs. Nur dort kann ein Aufruf
+        /// noch laufen; ein offener Aufruf weiter oben (abgebrochen, ohne
+        /// Ergebnis) bleibt in seiner Gruppe.
+        func flush(atEnd: Bool = false) {
             defer { group = [] }
             var tools = group
             let calls = tools.reduce(0) { n, item in
                 if case .tool = item.content { n + 1 } else { n }
             }
             var running: ChatItem?
-            if working, let last = tools.last,
+            if working, atEnd, let last = tools.last,
                case .tool(_, _, _, let outcome) = last.content, outcome == nil {
                 running = tools.removeLast()
             }
@@ -72,7 +75,7 @@ public enum ChatRow: Identifiable, Equatable, Sendable {
                 out.append(.item(item))
             }
         }
-        flush()
+        flush(atEnd: true)
         return out
     }
 
