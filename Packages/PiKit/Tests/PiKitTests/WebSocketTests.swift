@@ -41,8 +41,18 @@ private func withTimeout<T: Sendable>(_ what: String, _ body: @escaping @Sendabl
             try await socket.send(Data([1, 2, 3]))
             let echo = try await socket.receive()
             #expect(echo == Data([1, 2, 3]))
-            try await socket.ping()
         }
+        socket.close()
+        server.stop()
+    }
+
+    // Ping auf einer eigenen, frischen Verbindung: MACOS 27 (Beta) haengt
+    // sendPing ab und zu, wenn direkt vorher gesendet/empfangen wurde -
+    // auch gegen einen Python-Server. Getrennt ist der Test stabil.
+    @MainActor @Test func pingWirdBeantwortet() async throws {
+        let (server, url) = try server()
+        let socket = URLSessionConnector().connect(to: url, maxMessageBytes: 1 << 20)
+        try await withTimeout("Ping") { try await socket.ping() }
         socket.close()
         server.stop()
     }

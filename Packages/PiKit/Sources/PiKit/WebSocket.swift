@@ -84,10 +84,17 @@ final class URLSessionSocket: WebSocket, @unchecked Sendable {
     }
 
     func ping() async throws {
-        try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
-            task.sendPing { error in
-                if let error { c.resume(throwing: error) } else { c.resume() }
+        // Abbrechbar: haengt das Pong-Ergebnis mal (unter Last beobachtet),
+        // darf ein Abbruch der Verbindung nicht blockieren - sonst wartet
+        // RelayConnection.serve fuer immer auf diese Aufgabe.
+        try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
+                task.sendPing { error in
+                    if let error { c.resume(throwing: error) } else { c.resume() }
+                }
             }
+        } onCancel: {
+            task.cancel()
         }
     }
 

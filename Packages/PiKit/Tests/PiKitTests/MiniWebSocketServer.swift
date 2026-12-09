@@ -63,6 +63,10 @@ final class MiniWebSocketServer: @unchecked Sendable {
 
     /// Den Handshake und danach die Frame-Schleife; schließt die Verbindung.
     private func serve(_ conn: Int32) {
+        lock.withLock { connFd = conn }
+        // Wenn stop() schon lief, bevor wir hierherkamen, gibt es kein
+        // shutdown auf dieser Verbindung - dann sofort aufhoeren.
+        guard lock.withLock({ running }) else { return }
         defer {
             lock.withLock { if connFd == conn { connFd = -1 } }
             close(conn)
