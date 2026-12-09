@@ -401,8 +401,13 @@ struct ToolView: View {
         return all.prefix(lines).joined(separator: "\n") + "\n… \(all.count - lines) weitere Zeilen"
     }
 
+    /// Dauer kurz: „1.2s“, „42s“, „54m 2s“, „1h 3m“.
     static func took(_ ms: UInt32) -> String {
-        ms < 10_000 ? String(format: "%.1fs", Double(ms) / 1000) : "\(ms / 1000)s"
+        if ms < 10_000 { return String(format: "%.1fs", Double(ms) / 1000) }
+        let s = Int(ms / 1000)
+        if s < 60 { return "\(s)s" }
+        if s < 3600 { return "\(s / 60)m \(s % 60)s" }
+        return "\(s / 3600)h \(s % 3600 / 60)m"
     }
 }
 
