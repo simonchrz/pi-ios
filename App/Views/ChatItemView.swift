@@ -15,7 +15,11 @@ struct ChatItemView: View, Equatable {
         case .assistant(let blocks, let streaming, let stop, let error, _, _):
             AssistantView(blocks: blocks, streaming: streaming, stop: stop, error: error)
         case .tool(let name, let arguments, let progress, let outcome):
-            ToolView(name: name, arguments: arguments, progress: progress, outcome: outcome, start: item.at)
+            if let call = QuestionnaireCall(tool: name, arguments: arguments) {
+                QuestionnaireToolView(call: call, outcome: outcome, start: item.at)
+            } else {
+                ToolView(name: name, arguments: arguments, progress: progress, outcome: outcome, start: item.at)
+            }
         case .compaction(let summary, let tokensBefore):
             SystemNote(icon: "arrow.down.right.and.arrow.up.left",
                        title: "Kontext kompaktiert (vorher \(tokensBefore.formatted()) Tokens)", detail: summary)
