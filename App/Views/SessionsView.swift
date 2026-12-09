@@ -315,11 +315,8 @@ struct SessionRow: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
-            if let notice = info.notice, !notice.text.isEmpty {
-                Text(notice.text)
-                    .font(.subheadline)
-                    .foregroundStyle(notice.kind == .failed ? .red : .primary)
-                    .lineLimit(2)
+            if let preview = info.preview {
+                PreviewLine(preview: preview)
             }
         }
         .padding(.vertical, 2)
@@ -329,5 +326,40 @@ struct SessionRow: View {
         var parts = [info.hostLabel.isEmpty ? info.hostname : info.hostLabel, info.shortCwd]
         if let model = info.model { parts.append(model.displayName) }
         return parts.filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+}
+
+/// Die letzte Nachricht (oder offene Frage) unter einer Session, mit ihrer
+/// Zeit am Ende. Die Zeit ist eine Momentaufnahme: Die Liste zeichnet bei
+/// jeder neuen Ankündigung neu, das reicht für „heute/gestern“.
+private struct PreviewLine: View {
+    let preview: SessionPreview
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text("\(prefix)\(Text(preview.text).foregroundStyle(color))")
+            Spacer(minLength: 0)
+            if let at = preview.at {
+                Text(ListTime.text(at))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                    .layoutPriority(1)
+            }
+        }
+        .font(.subheadline)
+        .lineLimit(2)
+    }
+
+    private var prefix: Text {
+        preview.fromUser ? Text("Du: ").foregroundStyle(.secondary) : Text(verbatim: "")
+    }
+
+    private var color: Color {
+        switch preview.style {
+        case .normal: .primary
+        case .failed: .red
+        case .question: .orange
+        }
     }
 }

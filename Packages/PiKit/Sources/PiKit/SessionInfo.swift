@@ -96,6 +96,34 @@ public struct SessionNotice: Equatable, Sendable {
     public var text: String
 }
 
+/// Die letzte Nachricht einer Session, wie die Extension sie für Listen
+/// kürzt (LatestMessage, ab Extension 0.5.2): erste Zeile mit Text, ohne
+/// gängige Markdown-Zeichen, höchstens 160 Zeichen.
+public struct SessionLatestMessage: Equatable, Sendable {
+    /// Von Simon geschrieben; sonst pis Antwort.
+    public var fromUser: Bool
+    public var text: String
+    public var at: Date?
+
+    /// Eine fehlgeschlagene Antwort beginnt mit "⚠ " und dem Fehler.
+    public var failed: Bool { !fromUser && text.hasPrefix("⚠") }
+}
+
+/// Die zweite Zeile einer Session in der Liste.
+public struct SessionPreview: Equatable, Sendable {
+    public enum Style: Equatable, Sendable {
+        case normal
+        case failed
+        /// pi wartet auf eine Antwort.
+        case question
+    }
+
+    public var text: String
+    public var fromUser: Bool
+    public var style: Style
+    public var at: Date?
+}
+
 /// Was die App über eine laufende pi-Session weiß: aus ihrer Ankündigung
 /// (SessionAnnouncement) und dem Eintrag des Relays.
 public struct SessionInfo: Identifiable, Equatable, Sendable {
@@ -121,6 +149,8 @@ public struct SessionInfo: Identifiable, Equatable, Sendable {
     public var requests: [String]
     public var questions: [SessionQuestion]
     public var notice: SessionNotice?
+    /// Nil vor der ersten Nachricht und bei Extensions vor 0.5.2.
+    public var latestMessage: SessionLatestMessage?
     public var cost: Double?
     public var contextTokens: UInt64?
     public var contextWindow: UInt64
@@ -144,6 +174,24 @@ public struct SessionInfo: Identifiable, Equatable, Sendable {
         if !firstPrompt.isEmpty { return firstPrompt }
         let folder = (cwd as NSString).lastPathComponent
         return folder.isEmpty ? "Neue Session" : folder
+    }
+
+    /// Was die Liste unter dem Titel zeigt: eine offene Frage vor allem,
+    /// sonst die letzte Nachricht; von älteren Extensions ohne sie die
+    /// letzte Notice.
+    public var preview: SessionPreview? {
+        if !questions.isEmpty, let notice, notice.kind == .question, !notice.text.isEmpty {
+            return SessionPreview(text: notice.text, fromUser: false, style: .question, at: nil)
+        }
+        if let latest = latestMessage {
+            return SessionPreview(text: latest.text, fromUser: latest.fromUser,
+                                  style: latest.failed ? .failed : .normal, at: latest.at)
+        }
+        if let notice, !notice.text.isEmpty {
+            return SessionPreview(text: notice.text, fromUser: false,
+                                  style: notice.kind == .failed ? .failed : .normal, at: nil)
+        }
+        return nil
     }
 
     /// Ordnername ohne Home-Präfix, z.B. `~/src/app`.
@@ -196,6 +244,13 @@ public struct SessionInfo: Identifiable, Equatable, Sendable {
             notice = SessionNotice(number: a.notice.number, kind: kind, text: a.notice.text)
         } else {
             notice = nil
+        }
+        if a.hasLatestMessage, !a.latestMessage.text.isEmpty {
+            let m = a.latestMessage
+            latestMessage = SessionLatestMessage(fromUser: m.fromUser, text: m.text,
+                                                 at: m.hasAt ? m.at.dateOrNil : nil)
+        } else {
+            latestMessage = nil
         }
         cost = a.hasCost ? a.cost : nil
         contextTokens = a.hasContextTokens ? a.contextTokens : nil

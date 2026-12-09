@@ -26,7 +26,7 @@ Voraussetzungen: Xcode 27.3, iOS 18+. Für `make proto` zusätzlich
 | `AppTests` | Render-Tests der Views (Markdown, Tabellen) mit der App als Host. |
 | `Packages/PiKit` | Protokoll-Kern ohne UI: Verbindung, Login, Sessions, Chat-Modell, Requests, Fragebogen, Relay-Verwaltung. Hat Tests. |
 | `Packages/PiKit/Sources/PiProto/Generated` | **Generiert** aus `Proto/` — nie von Hand ändern, stattdessen `make proto`. |
-| `Proto` | Protokoll-Definitionen aus `pirc-dev/pirc` (Tag `v0.5.1`, MIT) — upstream spiegeln, nicht frei ändern. |
+| `Proto` | Protokoll-Definitionen aus `pirc-dev/pirc` (Tag `v0.5.2`, MIT) — upstream spiegeln, nicht frei ändern. |
 | `project.yml` | XcodeGen-Beschreibung; `PiApp.xcodeproj` ist daraus erzeugt, nicht von Hand anfassen. |
 
 ## Was der Client kann
