@@ -27,6 +27,9 @@ struct ChatView: View {
     @State private var position = ScrollPosition(edge: .bottom)
     /// Wann der Chat ans Ende scrollt (Regeln in PiKit, mit Tests).
     @State private var follow = ChatFollow()
+    /// Höhe des Fragebereichs; gedeckelt, damit Composer und Verlauf
+    /// auch bei langen Fragebögen nicht vom Bildschirm rutschen.
+    @State private var questionsHeight: CGFloat = 0
     /// Höchste Höhe des Fragebereichs, danach scrollt er selbst.
     static let questionMaxHeight: CGFloat = 340
     /// Suchsheet und Sprungziel für den Highlight-Rahmen.
@@ -99,13 +102,22 @@ struct ChatView: View {
                 }
                 ExtensionStatus(session: session)
                 if !info.questions.isEmpty {
-                    QuestionsPanel(maxHeight: Self.questionMaxHeight) {
+                    // Der Fragebereich bekommt eine eigene, gedeckelte
+                    // Scrollfläche: Sonst wächst er mit langen Fragebögen
+                    // und presst Verlauf und Composer vom Bildschirm.
+                    ScrollView {
                         VStack(spacing: 0) {
                             ForEach(info.questions) { q in
                                 QuestionCard(question: q, sessionID: sessionID, onError: { error = $0 }, focus: $focus)
                             }
                         }
+                        .onGeometryChange(for: CGFloat.self) { geo in geo.size.height } action: { h in
+                            questionsHeight = h
+                        }
                     }
+                    .frame(height: min(questionsHeight, Self.questionMaxHeight))
+                    // Neue Fragen später starten nicht mit der alten Höhe.
+                    .onDisappear { questionsHeight = 0 }
                 }
                 Composer(sessionID: sessionID, working: info.working, onError: { error = $0 },
                          acceptsImages: session.acceptsImages, focus: $focus, draft: draftBinding, prefill: $prefill,
