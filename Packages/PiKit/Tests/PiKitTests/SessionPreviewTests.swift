@@ -43,14 +43,16 @@ import Testing
         #expect(a.latestMessage.text == "hi")
         #expect(a.latestMessage.at.seconds == 100)
         #expect(a.unknownFields.data.isEmpty)
-        #expect(try [UInt8](a.serializedBytes()) == bytes)
+        let out: [UInt8] = try a.serializedBytes()
+        #expect(out == bytes)
     }
 
     @Test func rundreiseUndGleichheit() throws {
         var a = Pirc_V1alpha1_SessionAnnouncement()
         a.name = "n"
         a.latestMessage.text = "x"
-        let b = try Pirc_V1alpha1_SessionAnnouncement(serializedBytes: a.serializedBytes() as [UInt8])
+        let data: [UInt8] = try a.serializedBytes()
+        let b = try Pirc_V1alpha1_SessionAnnouncement(serializedBytes: data)
         #expect(a == b)
         var c = b
         c.latestMessage.fromUser = true
