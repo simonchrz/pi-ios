@@ -80,19 +80,19 @@ import Testing
         let context = Comment(rawValue: "seed \(seed), working \(working), \(items.count) Einträge")
 
         // Jeder Eintrag genau einmal, in der Reihenfolge des Verlaufs.
-        #expect(rows.flatMap(contents(of:)).map(\.id) == items.map(\.id), context)
+        #expect(rows.flatMap { Self.contents(of: $0) }.map { $0.id } == items.map { $0.id }, context)
         // Eindeutige Zeilen-IDs: doppelte IDs im ForEach zeigen Zeilen
         // doppelt oder gar nicht.
-        #expect(Set(rows.map(\.id)).count == rows.count, context)
+        #expect(Set(rows.map { $0.id }).count == rows.count, context)
 
         for row in rows {
             guard case .toolGroup(let group) = row else { continue }
             // Eine Gruppe hat mindestens zwei Arbeitsaufrufe ...
-            #expect(group.filter(isWork).count >= 2, context)
+            #expect(group.filter { Self.isWork($0) }.count >= 2, context)
             // ... nie einen Fragebogen, keine User-Nachricht, keinen Fehler.
-            #expect(!group.contains(where: isQuestionnaire), context)
-            #expect(!group.contains(where: \.isUser), context)
-            #expect(!group.contains(where: hasError), context)
+            #expect(!group.contains { Self.isQuestionnaire($0) }, context)
+            #expect(!group.contains { $0.isUser }, context)
+            #expect(!group.contains { Self.hasError($0) }, context)
         }
 
         // Die letzte Antwort verschwindet nie in einer Gruppe.

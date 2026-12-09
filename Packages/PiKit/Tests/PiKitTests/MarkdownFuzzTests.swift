@@ -70,7 +70,7 @@ import Testing
                 case .heading(let level, _):
                     #expect((1...6).contains(level), context)
                 case .table(let header, let rows):
-                    #expect(!header.isEmpty || rows.allSatisfy(\.isEmpty), context)
+                    #expect(!header.isEmpty || rows.allSatisfy { $0.isEmpty }, context)
                     #expect(rows.allSatisfy { $0.count == header.count }, context)
                 case .code:
                     break

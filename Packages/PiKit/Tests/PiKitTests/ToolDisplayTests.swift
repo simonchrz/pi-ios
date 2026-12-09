@@ -90,7 +90,7 @@ import Testing
         ("bash", #"{"command":"make test\nmake run","timeout":60}"#, "make test ⏎ make run"),
         ("read", #"{"path":"App/PiApp.swift","offset":10}"#, "App/PiApp.swift"),
         ("edit", #"{"path":"a.swift","oldText":"x","newText":"y"}"#, "a.swift"),
-        ("write", #"{"path":"b.md","content":"# Titel\n"}"#, "b.md"),
+        ("write", ##"{"path":"b.md","content":"# Titel\n"}"##, "b.md"),
         ("grep", #"{"pattern":"TODO"}"#, "TODO"),
         ("web_fetch", #"{"url":"https://example.com"}"#, "https://example.com"),
         ("todo", #"{"zeta":"z","alpha":"a","n":3}"#, "a"),
