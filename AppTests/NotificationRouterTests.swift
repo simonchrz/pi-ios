@@ -13,7 +13,7 @@ import Testing
     }
 
     static func run(from caller: @escaping @Sendable (@escaping @Sendable () -> Void) -> Void) async -> [(String, Bool)] {
-        let trace = await Trace()
+        let trace = Trace()
         await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
             caller {
                 NotificationRouter.runOnMain({
@@ -39,7 +39,7 @@ import Testing
             DispatchQueue.global(qos: .userInitiated).async { start() }
         }
         #expect(events.map(\.0) == ["work", "completion"])
-        #expect(events.allSatisfy(\.1), "nicht auf dem Main Thread: \(events)")
+        #expect(events.allSatisfy { $0.1 }, "nicht auf dem Main Thread: \(events)")
     }
 
     @Test func completionRunsOnMainFromDetachedTask() async {
@@ -47,7 +47,7 @@ import Testing
             Task.detached { start() }
         }
         #expect(events.map(\.0) == ["work", "completion"])
-        #expect(events.allSatisfy(\.1), "nicht auf dem Main Thread: \(events)")
+        #expect(events.allSatisfy { $0.1 }, "nicht auf dem Main Thread: \(events)")
     }
 
     @Test func completionRunsOnMainFromMainThread() async {
@@ -55,6 +55,6 @@ import Testing
             DispatchQueue.main.async { start() }
         }
         #expect(events.map(\.0) == ["work", "completion"])
-        #expect(events.allSatisfy(\.1), "nicht auf dem Main Thread: \(events)")
+        #expect(events.allSatisfy { $0.1 }, "nicht auf dem Main Thread: \(events)")
     }
 }
