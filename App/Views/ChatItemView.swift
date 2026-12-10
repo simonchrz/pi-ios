@@ -11,21 +11,25 @@ struct ChatItemView: View, Equatable {
         switch item.content {
         case .user(let text, let images, let attachments, let requestID):
             UserBubble(text: text, images: images, attachments: attachments,
-                       pending: item.entryID == nil, sentFromHere: requestID != nil)
+                       pending: item.entryID == nil, sentFromHere: requestID != nil,
+                       expansionKey: Expansion.Key.item(item.id))
         case .assistant(let blocks, let streaming, let stop, let error, _, _):
-            AssistantView(blocks: blocks, streaming: streaming, stop: stop, error: error)
+            AssistantView(blocks: blocks, streaming: streaming, stop: stop, error: error, itemID: item.id)
         case .tool(let name, let arguments, let progress, let outcome):
             switch ToolDisplay(name: name, arguments: arguments, outcome: outcome) {
             case .questionnaire(let call, let state):
                 QuestionnaireToolView(call: call, state: state, durationMs: outcome?.durationMs, start: item.at)
             case .tool:
-                ToolView(name: name, arguments: arguments, progress: progress, outcome: outcome, start: item.at)
+                ToolView(name: name, arguments: arguments, progress: progress, outcome: outcome, start: item.at,
+                         expansionKey: Expansion.Key.item(item.id))
             }
         case .compaction(let summary, let tokensBefore):
             SystemNote(icon: "arrow.down.right.and.arrow.up.left",
-                       title: "Kontext kompaktiert (vorher \(tokensBefore.formatted()) Tokens)", detail: summary)
+                       title: "Kontext kompaktiert (vorher \(tokensBefore.formatted()) Tokens)", detail: summary,
+                       expansionKey: Expansion.Key.item(item.id))
         case .branchSummary(let summary):
-            SystemNote(icon: "arrow.triangle.branch", title: "Zusammenfassung des verlassenen Zweigs", detail: summary)
+            SystemNote(icon: "arrow.triangle.branch", title: "Zusammenfassung des verlassenen Zweigs", detail: summary,
+                       expansionKey: Expansion.Key.item(item.id))
         case .notification(let level, let text):
             Label(text, systemImage: level == .error ? "exclamationmark.octagon" : level == .warning ? "exclamationmark.triangle" : "info.circle")
                 .font(.footnote)
@@ -52,8 +56,16 @@ struct UserBubble: View {
     let pending: Bool
     /// Ob die Nachricht von hier aus gesendet wurde (hat eine request_id).
     let sentFromHere: Bool
+    /// Schlüssel im `ExpansionStore`; ohne bleibt der Zustand lokal.
+    var expansionKey: String?
 
-    @State private var expanded = false
+    @State private var localExpanded = false
+    @Environment(\.expansionStore) private var store
+
+    private var expandedBinding: Binding<Bool> {
+        expansionBinding(store: store, key: expansionKey, local: $localExpanded)
+    }
+    private var expanded: Bool { expandedBinding.wrappedValue }
 
     /// Die ersten Zeilen, die im zugeklappten Zustand sichtbar bleiben.
     private static let previewLines = 4
@@ -85,7 +97,7 @@ struct UserBubble: View {
                         .foregroundStyle(.white)
                     if collapseable {
                         Button(expanded ? "Weniger" : "Mehr") {
-                            withAnimation(.snappy(duration: 0.2)) { expanded.toggle() }
+                            withAnimation(.snappy(duration: 0.2)) { expandedBinding.wrappedValue.toggle() }
                         }
                         .font(.caption)
                     }
@@ -115,14 +127,17 @@ struct AssistantView: View {
     let streaming: Bool
     let stop: StopReason?
     let error: String?
+    /// Der Eintrag, für die Schlüssel der Gedanken und Notizen darin.
+    var itemID: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
+            ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
                 switch block.kind {
                 case .thinking:
                     if !block.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        ThinkingView(text: block.text, streaming: streaming)
+                        ThinkingView(text: block.text, streaming: streaming,
+                                     expansionKey: itemID.map { Expansion.Key.thinking(item: $0, block: index) })
                     }
                 case .text:
                     RevealingText(text: block.text, streaming: streaming) { shown in
@@ -139,7 +154,8 @@ struct AssistantView: View {
                     // Kein echter Fehler: pi verwirft den Versuch, kompaktiert
                     // und schickt die Anfrage erneut (Zeile darunter).
                     SystemNote(icon: "gauge.with.dots.needle.100percent", title: failure.title,
-                               detail: "pi verwirft diesen Versuch, kompaktiert den Kontext und schickt die Anfrage erneut.\n\n```\n\(raw)\n```")
+                               detail: "pi verwirft diesen Versuch, kompaktiert den Kontext und schickt die Anfrage erneut.\n\n```\n\(raw)\n```",
+                               expansionKey: itemID.map { Expansion.Key.note(item: $0, "overflow") })
                 } else {
                     Label(failure.title, systemImage: "exclamationmark.triangle")
                         .font(.footnote)
@@ -193,10 +209,17 @@ struct CopyButton: View {
 struct ThinkingView: View {
     let text: String
     let streaming: Bool
-    @State private var expanded = false
+    /// Schlüssel im `ExpansionStore`; ohne bleibt der Zustand lokal.
+    var expansionKey: String?
+    @State private var localExpanded = false
+    @Environment(\.expansionStore) private var store
+
+    private var expanded: Binding<Bool> {
+        expansionBinding(store: store, key: expansionKey, local: $localExpanded)
+    }
 
     var body: some View {
-        DisclosureGroup(isExpanded: $expanded) {
+        DisclosureGroup(isExpanded: expanded) {
             RevealingText(text: text, streaming: streaming) { shown in
                 MarkdownBlockView.fading(AttributedString(shown.text),
                                          before: shown.settledPrefix.map { AttributedString(String($0)) },
@@ -220,7 +243,14 @@ struct ToolGroupView: View {
     let items: [ChatItem]
     /// Ein Suchtreffer liegt in der Gruppe: aufklappen.
     var reveal = false
-    @State private var expanded = false
+    /// Schlüssel im `ExpansionStore`; ohne bleibt der Zustand lokal.
+    var expansionKey: String?
+    @State private var localExpanded = false
+    @Environment(\.expansionStore) private var store
+
+    private var expanded: Binding<Bool> {
+        expansionBinding(store: store, key: expansionKey, local: $localExpanded)
+    }
 
     private var toolCount: Int {
         items.reduce(0) { sum, item in
@@ -242,7 +272,7 @@ struct ToolGroupView: View {
     }
 
     var body: some View {
-        DisclosureGroup(isExpanded: $expanded) {
+        DisclosureGroup(isExpanded: expanded) {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(items) { item in
                     // Sprungziel der Suche innerhalb der Gruppe.
@@ -280,7 +310,7 @@ struct ToolGroupView: View {
         .padding(.vertical, 6)
         .background(.quaternary.opacity(0.35), in: .rect(cornerRadius: 8))
         .onChange(of: reveal, initial: true) { _, reveal in
-            if reveal { expanded = true }
+            if reveal { expanded.wrappedValue = true }
         }
     }
 
@@ -299,10 +329,17 @@ struct ToolView: View {
     let outcome: ToolOutcome?
     /// Seit wann der Aufruf läuft: für die Laufzeit, solange er läuft.
     var start: Date = .now
-    @State private var expanded = false
+    /// Schlüssel im `ExpansionStore`; ohne bleibt der Zustand lokal.
+    var expansionKey: String?
+    @State private var localExpanded = false
+    @Environment(\.expansionStore) private var store
+
+    private var expanded: Binding<Bool> {
+        expansionBinding(store: store, key: expansionKey, local: $localExpanded)
+    }
 
     var body: some View {
-        DisclosureGroup(isExpanded: $expanded) {
+        DisclosureGroup(isExpanded: expanded) {
             VStack(alignment: .leading, spacing: 8) {
                 if !arguments.isEmpty, arguments != "{}" {
                     CodeBlock(language: "Argumente", code: Self.pretty(arguments))
@@ -433,10 +470,17 @@ struct SystemNote: View {
     let icon: String
     let title: String
     let detail: String
-    @State private var expanded = false
+    /// Schlüssel im `ExpansionStore`; ohne bleibt der Zustand lokal.
+    var expansionKey: String?
+    @State private var localExpanded = false
+    @Environment(\.expansionStore) private var store
+
+    private var expanded: Binding<Bool> {
+        expansionBinding(store: store, key: expansionKey, local: $localExpanded)
+    }
 
     var body: some View {
-        DisclosureGroup(isExpanded: $expanded) {
+        DisclosureGroup(isExpanded: expanded) {
             MarkdownText(text: detail).font(.footnote)
         } label: {
             Label(title, systemImage: icon).font(.footnote).foregroundStyle(.secondary)

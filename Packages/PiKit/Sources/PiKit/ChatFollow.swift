@@ -158,6 +158,15 @@ public struct ChatFollow: Equatable, Sendable {
     public static let blankRetries = 20
     public static let blankRetryMs = 150
 
+    /// Ob der Versuch (ab 1 gezählt) die LazyVStack neu aufbaut statt nur
+    /// zu springen. Die ersten beiden springen nur (das reichte am 10.12.
+    /// in 9 von 11 Fällen), danach jeder dritte: Ein Neubau vergisst alle
+    /// Höhenschätzungen und baut an der aktuellen Stelle. Kamen Einträge im
+    /// Hintergrund (18:19), half kein Sprung, 20 Versuche lang.
+    public static func rebuildsOnBlank(attempt: Int) -> Bool {
+        attempt >= 3 && (attempt - 3) % 3 == 0
+    }
+
     /// Ob der Verlauf weiß ist: Es gibt Einträge, aber die LazyVStack hat
     /// keine einzige Zeile gebaut. Das passiert, wenn sie ihre Höhe grob
     /// falsch schätzt (eine riesige Zeile, gemessen allein, lässt sie alle

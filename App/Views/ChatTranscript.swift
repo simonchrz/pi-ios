@@ -28,6 +28,13 @@ struct ChatTranscript<UserMenu: View>: View {
     /// zuletzt erschien (siehe `ChatFollow.isBlank`).
     @State private var builtRows = 0
     @State private var lastBuilt: String?
+    /// Läuft gerade ein Versuch, den weißen Verlauf zurückzuholen?
+    @State private var recovering = false
+    /// Zählt hoch, um die LazyVStack neu aufzubauen (`recoverFromBlank`).
+    @State private var lazyGeneration = 0
+    @Environment(\.scenePhase) private var scenePhase
+    /// Welche Zeilen aufgeklappt sind; überlebt den Neubau einer Zeile.
+    @State private var expansion = ExpansionStore()
 
     var body: some View {
         let info = session.info
@@ -35,6 +42,19 @@ struct ChatTranscript<UserMenu: View>: View {
             transcript(info)
                 .onChange(of: builtRows) { _, n in
                     if ChatFollow.isBlank(builtRows: n, itemCount: session.chat.items.count) {
+                        recoverFromBlank(proxy: proxy)
+                    }
+                }
+                // Weiß geworden, während die App im Hintergrund war: Die Zahl
+                // der gebauten Zeilen ändert sich dann nicht mehr, also beim
+                // Zurückkommen und bei neuen Einträgen selbst nachsehen.
+                .onChange(of: scenePhase) { _, phase in
+                    if phase == .active, ChatFollow.isBlank(builtRows: builtRows, itemCount: session.chat.items.count) {
+                        recoverFromBlank(proxy: proxy)
+                    }
+                }
+                .onChange(of: session.chat.items.count) { _, n in
+                    if ChatFollow.isBlank(builtRows: builtRows, itemCount: n) {
                         recoverFromBlank(proxy: proxy)
                     }
                 }
@@ -73,7 +93,7 @@ struct ChatTranscript<UserMenu: View>: View {
                             // Liegt der Suchtreffer in der Gruppe, klappt sie auf.
                             ToolGroupView(items: items, reveal: jumpTarget.map { target in
                                 target.rowID == row.id && items.contains { $0.id == target.itemID }
-                            } ?? false)
+                            } ?? false, expansionKey: Expansion.Key.group(row.id))
                         }
                     }
                     .background {
@@ -97,6 +117,8 @@ struct ChatTranscript<UserMenu: View>: View {
             }
             .padding(.horizontal)
             .padding(.vertical, 12)
+            .id(lazyGeneration)
+            .environment(\.expansionStore, expansion)
         }
         .scrollPosition($position)
         .defaultScrollAnchor(.bottom, for: .initialOffset)
@@ -191,17 +213,33 @@ struct ChatTranscript<UserMenu: View>: View {
     /// Der Verlauf ist weiß (`ChatFollow.isBlank`): an eine bestimmte Zeile
     /// springen, damit die LazyVStack sie baut. Wer folgt, an die letzte;
     /// wer weiter oben liest, an die zuletzt gebaute. Solange die Schätzung
-    /// noch springt, verpufft ein einzelner Sprung, also nachfassen, bis
-    /// wieder eine Zeile steht.
+    /// noch springt, verpufft ein einzelner Sprung, also nachfassen. Hilft
+    /// auch das nicht (Einträge kamen im Hintergrund, 18:19), die
+    /// LazyVStack neu aufbauen (`ChatFollow.rebuildsOnBlank`).
     private func recoverFromBlank(proxy: ScrollViewProxy) {
+        guard !recovering else { return }
+        recovering = true
         Task { @MainActor in
-            for _ in 0..<ChatFollow.blankRetries {
+            defer { recovering = false }
+            var attempt = 0
+            while attempt < ChatFollow.blankRetries {
                 try? await Task.sleep(for: .milliseconds(ChatFollow.blankRetryMs))
+                // Im Hintergrund baut nichts; dort keine Versuche verbrauchen.
+                // Beim Zurückkommen stößt `scenePhase` erneut an.
+                guard scenePhase == .active else { return }
                 guard ChatFollow.isBlank(builtRows: builtRows, itemCount: session.chat.items.count) else { return }
+                attempt += 1
                 let rows = ChatRow.rows(of: session.chat.items, working: session.info.working)
                 let target = follow.following ? rows.last?.id
                     : rows.first { $0.id == lastBuilt }?.id ?? rows.last?.id
                 guard let target else { return }
+                if ChatFollow.rebuildsOnBlank(attempt: attempt) {
+                    // Die LazyVStack ganz neu aufbauen: Sie vergisst ihre
+                    // Schätzungen und baut an der Stelle, an der man steht.
+                    // Aufgeklappt bleibt, was aufgeklappt war (`ExpansionStore`).
+                    lazyGeneration += 1
+                    await Task.yield()
+                }
                 proxy.scrollTo(target, anchor: .bottom)
             }
         }

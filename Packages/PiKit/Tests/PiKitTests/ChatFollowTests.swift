@@ -181,4 +181,15 @@ import Testing
         #expect(ChatFollow.isBlank(builtRows: -1, itemCount: 3))
         #expect(ChatFollow.blankRetries * ChatFollow.blankRetryMs >= 2000)
     }
+
+    /// Weiß um 18:19 (Einträge im Hintergrund): 20 Sprünge, keine Zeile.
+    /// Ab dem dritten Versuch baut jeder dritte die LazyVStack neu.
+    @Test func neubauBeiWeiß() {
+        let rebuilds = (1...ChatFollow.blankRetries).filter(ChatFollow.rebuildsOnBlank(attempt:))
+        #expect(rebuilds.first == 3)
+        #expect(!ChatFollow.rebuildsOnBlank(attempt: 1))
+        #expect(!ChatFollow.rebuildsOnBlank(attempt: 2))
+        #expect(rebuilds.count >= 5)
+        #expect(zip(rebuilds, rebuilds.dropFirst()).allSatisfy { $1 - $0 == 3 })
+    }
 }
