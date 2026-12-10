@@ -188,8 +188,6 @@ struct ChatTranscript<UserMenu: View>: View {
         .frame(maxWidth: .infinity)
     }
 
-    /// Sprung zu einem Suchtreffer; der Highlight-Rahmen verfärbt sich
-    /// nach zwei Sekunden zurück.
     /// Der Verlauf ist weiß (`ChatFollow.isBlank`): an eine bestimmte Zeile
     /// springen, damit die LazyVStack sie baut. Wer folgt, an die letzte;
     /// wer weiter oben liest, an die zuletzt gebaute. Solange die Schätzung
@@ -209,6 +207,8 @@ struct ChatTranscript<UserMenu: View>: View {
         }
     }
 
+    /// Sprung zu einem Suchtreffer; der Highlight-Rahmen verfärbt sich
+    /// nach zwei Sekunden zurück.
     private func jump(to target: JumpTarget, proxy: ScrollViewProxy) {
         // Wer springt, liest dort: nicht mehr ans Ende folgen, sonst zieht
         // die nächste Höhenänderung (Streaming, Nachmessen) zurück nach unten.
