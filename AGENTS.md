@@ -55,6 +55,10 @@ große eingefügte Texte werden zugeklappt dargestellt.
 - „Ältere Nachrichten laden“ holt den Verlauf bis `Chat.limit`.
 - Kontext: Balken mit Prozent im Chat-Kopf; ab 80 % ein Hinweis über dem
   Eingabefeld mit „Kompaktieren“ und „Später“ (`ContextLevel`, `ContextHint`).
+- Kontextüberlauf (Modell meldet „context_length_exceeded“ o. ä.) erscheint
+  als ruhige Zeile „Kontext übergelaufen (… von max. … Tokens)“ mit dem
+  Rohtext zum Aufklappen statt als roter Fehler; pi kompaktiert dann und
+  versucht es erneut (`ModelFailure`).
 - Warten sichtbar: Ein laufender bash-Aufruf, der nur wartet (`gh pr checks`,
   `gh run watch`, Schleifen mit `sleep`), zeigt „Wartet auf CI · PR 890 · alle
   30 s“ statt des Befehls, auch in der Sessionliste (`WaitActivity`,

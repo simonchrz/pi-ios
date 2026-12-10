@@ -134,9 +134,17 @@ struct AssistantView: View {
                 Label("Abgebrochen", systemImage: "stop.circle").font(.footnote).foregroundStyle(.secondary)
             }
             if stop == .error || error != nil {
-                Label(error ?? "Das Modell ist fehlgeschlagen.", systemImage: "exclamationmark.triangle")
-                    .font(.footnote)
-                    .foregroundStyle(.red)
+                let failure = ModelFailure(error)
+                if case .contextOverflow(_, _, let raw) = failure {
+                    // Kein echter Fehler: pi verwirft den Versuch, kompaktiert
+                    // und schickt die Anfrage erneut (Zeile darunter).
+                    SystemNote(icon: "gauge.with.dots.needle.100percent", title: failure.title,
+                               detail: "pi verwirft diesen Versuch, kompaktiert den Kontext und schickt die Anfrage erneut.\n\n```\n\(raw)\n```")
+                } else {
+                    Label(failure.title, systemImage: "exclamationmark.triangle")
+                        .font(.footnote)
+                        .foregroundStyle(.red)
+                }
             }
             if stop == .length {
                 Label("Antwort wegen Längenlimit abgeschnitten", systemImage: "scissors")
