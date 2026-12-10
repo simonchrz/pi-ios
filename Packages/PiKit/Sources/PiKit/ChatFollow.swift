@@ -53,10 +53,17 @@ public struct ChatFollow: Equatable, Sendable {
     /// Folgen. Endet ein programmatisches scrollTo kurz vor dem Ende, weil
     /// die LazyVStack ihre Zeilen erst danach misst, darf das das Folgen
     /// nicht abschalten: sonst zieht nichts mehr nach.
-    public mutating func phaseChanged(to new: Phase) {
+    ///
+    /// Kommt das Scrollen zur Ruhe, während die Ansicht hinter dem Ende
+    /// steht, geht es jetzt zurück ans Ende: Schrumpfte der Verlauf, während
+    /// Simon noch zog oder der Schwung auslief, hat `contentResized` das
+    /// ausgelassen, und keine weitere Größenänderung holt es nach.
+    @discardableResult
+    public mutating func phaseChanged(to new: Phase) -> Scroll {
         let old = phase
         phase = new
         if new == .idle, old != .animating { following = atBottom }
+        return new == .idle ? backFromPastEnd : .stay
     }
 
     /// Ob das ScrollView bei Größenänderungen das Ende festhält
@@ -76,7 +83,28 @@ public struct ChatFollow: Equatable, Sendable {
     /// einer Gruppe, während man nicht folgte: Dann zeigt der Verlauf nur
     /// leere Fläche, also zurück ans Ende. Nur nicht, solange Simon selbst
     /// scrollt (Nachfedern am Ende).
-    public func contentResized(pastEnd: Bool) -> Scroll {
+    public mutating func contentResized(pastEnd: Bool) -> Scroll {
+        self.pastEnd = pastEnd
+        return backFromPastEnd
+    }
+
+    /// Die Ansicht kam hinter das Ende oder wieder davor, auch ohne dass
+    /// sich eine Höhe änderte (der Versatz allein, etwa am Ende einer
+    /// Animation). Bisher prüfte nur `contentResized`; stand die Ansicht
+    /// erst danach hinter dem Ende, blieb sie dort.
+    public mutating func pastEndChanged(_ pastEnd: Bool) -> Scroll {
+        self.pastEnd = pastEnd
+        return backFromPastEnd
+    }
+
+    /// Ob die Ansicht zuletzt hinter dem Ende stand (`isPastEnd`).
+    public private(set) var pastEnd = false
+
+    /// Zurück ans Ende, wenn die Ansicht dahinter steht, außer Simon
+    /// scrollt gerade selbst (Nachfedern am Ende). Scrollt nie, solange die
+    /// Ansicht davor steht: Ein `scrollTo` je Größenänderung schaukelte sich
+    /// mit der LazyVStack auf (siehe `anchorsEnd`).
+    var backFromPastEnd: Scroll {
         pastEnd && phase != .user ? .toEnd : .stay
     }
 

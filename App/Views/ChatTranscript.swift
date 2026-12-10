@@ -95,7 +95,9 @@ struct ChatTranscript<UserMenu: View>: View {
             follow.bottomChanged(bottom)
         }
         .onScrollPhaseChange { _, phase in
+            // Zur Ruhe gekommen und hinter dem Ende: zurück (`phaseChanged`).
             follow.phaseChanged(to: phase == .idle ? .idle : phase == .animating ? .animating : .user)
+                .perform(on: $position, reduceMotion: reduceMotion)
         }
         .onScrollGeometryChange(for: Resize.self) { geo in
             Resize(container: geo.containerSize.height, content: geo.contentSize.height,
@@ -105,11 +107,16 @@ struct ChatTranscript<UserMenu: View>: View {
                                                  insetTop: geo.contentInsets.top,
                                                  insetBottom: geo.contentInsets.bottom))
         } action: { old, new in
-            // Nur bei geänderten Höhen: `pastEnd` allein wechselt auch beim
-            // Nachfedern am Ende.
-            guard new.container != old.container || new.content != old.content else { return }
-            follow.contentResized(pastEnd: new.pastEnd)
-                .perform(on: $position, reduceMotion: reduceMotion)
+            // Geänderte Höhe, oder nur der Versatz kam hinter das Ende bzw.
+            // davor. Gescrollt wird nur hinter dem Ende, und nicht, solange
+            // Simon selbst scrollt (Nachfedern am Ende).
+            if new.container != old.container || new.content != old.content {
+                follow.contentResized(pastEnd: new.pastEnd)
+                    .perform(on: $position, reduceMotion: reduceMotion)
+            } else {
+                follow.pastEndChanged(new.pastEnd)
+                    .perform(on: $position, reduceMotion: reduceMotion)
+            }
         }
         .onChange(of: session.chat.items.count) { _, new in
             follow.itemCountChanged(to: new).perform(on: $position, reduceMotion: reduceMotion)

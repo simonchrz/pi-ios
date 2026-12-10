@@ -10,7 +10,7 @@ import Testing
     /// Solange man folgt, hält der Anker das Ende; eine Größenänderung
     /// allein scrollt nie (das schaukelte sich mit der LazyVStack auf).
     @Test func folgenHältDasEndeÜberDenAnker() {
-        let f = ChatFollow()
+        var f = ChatFollow()
         #expect(f.anchorsEnd)
         #expect(f.contentResized(pastEnd: false) == .stay)
     }
@@ -131,5 +131,43 @@ import Testing
         // Kurzer Verlauf füllt den Bildschirm nicht: oben ist auch das Ende.
         #expect(!past(-62, content: 300))
         #expect(past(200, content: 300))
+    }
+
+    /// Simons Ablauf: Er liest weiter oben, der Verlauf schrumpft, während
+    /// er noch zieht oder der Schwung ausläuft. Dann darf nichts springen;
+    /// kommt das Scrollen zur Ruhe und die Ansicht steht noch hinter dem
+    /// Ende, geht es zurück. Bisher prüfte das nur die nächste
+    /// Höhenänderung, und die kam nicht mehr: Der Verlauf blieb weiß.
+    @Test func schrumpftWährendManScrolltZurückBeiRuhe() {
+        var f = ChatFollow()
+        f.phaseChanged(to: .user)
+        f.bottomChanged(false)
+        #expect(f.contentResized(pastEnd: true) == .stay)
+        #expect(f.phaseChanged(to: .idle) == .toEnd)
+    }
+
+    /// Steht die Ansicht erst nach der Höhenänderung hinter dem Ende (nur
+    /// der Versatz ändert sich, etwa am Ende einer Animation), holt der
+    /// Wechsel von `pastEnd` den Rücksprung nach.
+    @Test func hinterDemEndeOhneHöhenänderung() {
+        var f = ChatFollow()
+        f.jumped()
+        #expect(f.contentResized(pastEnd: false) == .stay)
+        #expect(f.pastEndChanged(true) == .toEnd)
+        #expect(f.pastEndChanged(false) == .stay)
+        f.phaseChanged(to: .user)
+        #expect(f.pastEndChanged(true) == .stay)
+    }
+
+    /// Vor dem Ende scrollt keine dieser Meldungen: sonst käme die
+    /// Rückkopplung mit der LazyVStack zurück.
+    @Test func vorDemEndeScrolltNichts() {
+        var f = ChatFollow()
+        #expect(f.contentResized(pastEnd: false) == .stay)
+        #expect(f.pastEndChanged(false) == .stay)
+        #expect(f.phaseChanged(to: .animating) == .stay)
+        #expect(f.phaseChanged(to: .idle) == .stay)
+        f.jumped()
+        #expect(f.phaseChanged(to: .idle) == .stay)
     }
 }
