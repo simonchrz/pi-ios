@@ -24,11 +24,20 @@ struct ChatTranscript<UserMenu: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Der bisher erste Eintrag, solange ältere Nachrichten nachladen.
     @State private var olderAnchor: String?
+    /// Wie viele Zeilen die LazyVStack gerade gebaut hat, und welche
+    /// zuletzt erschien (siehe `ChatFollow.isBlank`).
+    @State private var builtRows = 0
+    @State private var lastBuilt: String?
 
     var body: some View {
         let info = session.info
         ScrollViewReader { proxy in
             transcript(info)
+                .onChange(of: builtRows) { _, n in
+                    if ChatFollow.isBlank(builtRows: n, itemCount: session.chat.items.count) {
+                        recoverFromBlank(proxy: proxy)
+                    }
+                }
                 .onChange(of: jumpTarget) { _, target in
                     if let target { jump(to: target, proxy: proxy) }
                 }
@@ -72,6 +81,11 @@ struct ChatTranscript<UserMenu: View>: View {
                             Color.yellow.opacity(0.15)
                         }
                     }
+                    .onAppear {
+                        builtRows += 1
+                        lastBuilt = row.id
+                    }
+                    .onDisappear { builtRows -= 1 }
                 }
                 if let activity = ChatRow.activity(of: rows, working: info.working, compacting: info.compacting) {
                     HStack(spacing: 8) {
@@ -176,6 +190,25 @@ struct ChatTranscript<UserMenu: View>: View {
 
     /// Sprung zu einem Suchtreffer; der Highlight-Rahmen verfärbt sich
     /// nach zwei Sekunden zurück.
+    /// Der Verlauf ist weiß (`ChatFollow.isBlank`): an eine bestimmte Zeile
+    /// springen, damit die LazyVStack sie baut. Wer folgt, an die letzte;
+    /// wer weiter oben liest, an die zuletzt gebaute. Solange die Schätzung
+    /// noch springt, verpufft ein einzelner Sprung, also nachfassen, bis
+    /// wieder eine Zeile steht.
+    private func recoverFromBlank(proxy: ScrollViewProxy) {
+        Task { @MainActor in
+            for _ in 0..<ChatFollow.blankRetries {
+                try? await Task.sleep(for: .milliseconds(ChatFollow.blankRetryMs))
+                guard ChatFollow.isBlank(builtRows: builtRows, itemCount: session.chat.items.count) else { return }
+                let rows = ChatRow.rows(of: session.chat.items, working: session.info.working)
+                let target = follow.following ? rows.last?.id
+                    : rows.first { $0.id == lastBuilt }?.id ?? rows.last?.id
+                guard let target else { return }
+                proxy.scrollTo(target, anchor: .bottom)
+            }
+        }
+    }
+
     private func jump(to target: JumpTarget, proxy: ScrollViewProxy) {
         // Wer springt, liest dort: nicht mehr ans Ende folgen, sonst zieht
         // die nächste Höhenänderung (Streaming, Nachmessen) zurück nach unten.

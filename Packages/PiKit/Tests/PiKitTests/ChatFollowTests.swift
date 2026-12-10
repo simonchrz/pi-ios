@@ -170,4 +170,15 @@ import Testing
         f.jumped()
         #expect(f.phaseChanged(to: .idle) == .stay)
     }
+
+    /// Auf dem iPhone gemessen (10.12. 17:15): 289 Einträge, keine Zeile
+    /// gebaut, 14 s weiß. Nur dann greift der Wächter, und er fasst lange
+    /// genug nach, bis die Schätzung sich beruhigt.
+    @Test func weißNurOhneGebauteZeile() {
+        #expect(ChatFollow.isBlank(builtRows: 0, itemCount: 289))
+        #expect(!ChatFollow.isBlank(builtRows: 1, itemCount: 289))
+        #expect(!ChatFollow.isBlank(builtRows: 0, itemCount: 0))
+        #expect(ChatFollow.isBlank(builtRows: -1, itemCount: 3))
+        #expect(ChatFollow.blankRetries * ChatFollow.blankRetryMs >= 2000)
+    }
 }

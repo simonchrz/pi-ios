@@ -152,4 +152,20 @@ public struct ChatFollow: Equatable, Sendable {
         following = true
         return .toEndAnimated
     }
+
+    /// Wie oft und in welchem Abstand (ms) `ChatTranscript` nachfasst,
+    /// solange die LazyVStack keine Zeile baut (`isBlank`).
+    public static let blankRetries = 20
+    public static let blankRetryMs = 150
+
+    /// Ob der Verlauf weiß ist: Es gibt Einträge, aber die LazyVStack hat
+    /// keine einzige Zeile gebaut. Das passiert, wenn sie ihre Höhe grob
+    /// falsch schätzt (eine riesige Zeile, gemessen allein, lässt sie alle
+    /// anderen ebenso hoch schätzen: aus 28 000 werden 234 000 Punkte) und
+    /// der Anker am Ende die Ansicht an das geschätzte Ende setzt. Dort baut
+    /// sie nichts, bis die Schätzung nach vielen Sekunden wieder stimmt.
+    /// Ein Sprung zu einer bestimmten Zeile zwingt sie, diese zu bauen.
+    public static func isBlank(builtRows: Int, itemCount: Int) -> Bool {
+        builtRows <= 0 && itemCount > 0
+    }
 }
