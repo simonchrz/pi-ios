@@ -219,7 +219,7 @@ struct ThinkingView: View {
     }
 
     var body: some View {
-        DisclosureGroup(isExpanded: expanded) {
+        SelectableDisclosure(isExpanded: expanded) {
             RevealingText(text: text, streaming: streaming) { shown in
                 MarkdownBlockView.fading(AttributedString(shown.text),
                                          before: shown.settledPrefix.map { AttributedString(String($0)) },
@@ -466,6 +466,42 @@ struct DiffView: View {
     }
 }
 
+/// Wie `DisclosureGroup`, aber für Inhalt mit `.textSelection(.enabled)`:
+/// Der Tippbereich der Textauswahl reicht ein Stück über den Text hinaus
+/// in die Kopfzeile und gewinnt in einer `DisclosureGroup` dort. Aufgeklappt
+/// ließen sich Gedanken und Systemnotizen so nicht mehr zuklappen (Simulator:
+/// nur ein Tipp an die Oberkante der Kopfzeile kam an). Hier ist die
+/// Kopfzeile ein eigener Knopf, der über dem Inhalt liegt (`zIndex`).
+struct SelectableDisclosure<Content: View, Label: View>: View {
+    @Binding var isExpanded: Bool
+    @ViewBuilder let content: () -> Content
+    @ViewBuilder let label: () -> Label
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button {
+                withAnimation(.snappy(duration: 0.2)) { isExpanded.toggle() }
+            } label: {
+                HStack(spacing: 8) {
+                    label()
+                    Spacer(minLength: 0)
+                    Image(systemName: "chevron.right")
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(Color.primary)
+                        .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(.borderless)
+            .accessibilityValue(isExpanded ? "Aufgeklappt" : "Zugeklappt")
+            .zIndex(1)
+            if isExpanded {
+                content()
+            }
+        }
+    }
+}
+
 struct SystemNote: View {
     let icon: String
     let title: String
@@ -480,7 +516,7 @@ struct SystemNote: View {
     }
 
     var body: some View {
-        DisclosureGroup(isExpanded: expanded) {
+        SelectableDisclosure(isExpanded: expanded) {
             MarkdownText(text: detail).font(.footnote)
         } label: {
             Label(title, systemImage: icon).font(.footnote).foregroundStyle(.secondary)
