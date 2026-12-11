@@ -68,7 +68,7 @@ public enum QuestionnaireState: Equatable, Sendable {
             return
         }
         if outcome.isError {
-            let text = outcome.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            let text = Self.withoutReceivedArguments(outcome.text)
             self = .failed(text.isEmpty ? "Fehlgeschlagen" : text)
         } else if QuestionnaireCall.isCancelled(outcome.text) {
             self = .cancelled
@@ -79,8 +79,23 @@ public enum QuestionnaireState: Equatable, Sendable {
     }
 
     /// Ob der Verlauf die Fragen samt Optionen zeigt. Offen nicht: Die
-    /// stehen dann in der Antwortkarte.
-    public var showsQuestions: Bool { self != .waiting }
+    /// stehen dann in der Antwortkarte. Fehlgeschlagen auch nicht: Der
+    /// Fragebogen kam nie zur Antwort, meist ist es ein ungültiger Aufruf,
+    /// den das Modell gleich korrigiert wiederholt; mit Optionen stünde er
+    /// doppelt da (Fehler vom 11.12.).
+    public var showsQuestions: Bool {
+        switch self {
+        case .waiting, .failed: false
+        case .answered, .cancelled, .unparsed: true
+        }
+    }
+
+    /// pis Validierungsfehler hängt die kompletten Argumente als JSON an
+    /// („Received arguments: …“); im Verlauf reicht die Liste der Fehler.
+    static func withoutReceivedArguments(_ text: String) -> String {
+        let cut = text.range(of: "Received arguments:").map { String(text[..<$0.lowerBound]) } ?? text
+        return cut.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
 
     /// Die Antworten je Frage, soweit bekannt.
     public var answers: [QuestionnaireCall.Answer?] {

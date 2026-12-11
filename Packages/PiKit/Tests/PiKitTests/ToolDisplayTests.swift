@@ -62,6 +62,32 @@ import Testing
             == .failed("User cancelled the questionnaire"))
     }
 
+    @Test func fehlerZeigtKeineFragen() {
+        // Ungültiger Aufruf (Qwen ließ options[].value weg), danach der
+        // korrigierte: mit Optionen stand der Fragebogen doppelt da.
+        #expect(Self.state(ToolOutcome(text: "Error: UI not available", isError: true))?.showsQuestions == false)
+    }
+
+    @Test func validierungsfehlerOhneArgumentJSON() {
+        let text = """
+        Validation failed for tool "questionnaire":
+          - questions.0.options.0.value: missing
+          - questions.0.options.1.value: missing
+
+        Received arguments:
+        {
+          "questions": []
+        }
+        """
+        #expect(Self.state(ToolOutcome(text: text, isError: true)) == .failed("""
+        Validation failed for tool "questionnaire":
+          - questions.0.options.0.value: missing
+          - questions.0.options.1.value: missing
+        """))
+        // Nur „Received arguments“ ohne Fehlertext davor: wie leer.
+        #expect(Self.state(ToolOutcome(text: "Received arguments:\n{}", isError: true)) == .failed("Fehlgeschlagen"))
+    }
+
     @Test func unbekanntesErgebnisBleibtLesbar() {
         #expect(Self.state(ToolOutcome(text: "Antwort: klein", isError: false)) == .unparsed("Antwort: klein"))
         #expect(Self.state(ToolOutcome(text: "", isError: false)) == .unparsed(""))
