@@ -70,7 +70,36 @@ struct MarkdownBlockView: View, Equatable {
         Self.fading(full, before: before, fresh: fresh)
     }
 
+    /// Wie `single`, aber langer Text in Stücken (`TextChunks`): Ein
+    /// einzelner `Text` mit Renderer bleibt ab einigen tausend Punkten Höhe
+    /// leer. Die Stücke stehen ohne Abstand untereinander, wie Zeilen.
+    @ViewBuilder
     static func fading(_ full: AttributedString, before: AttributedString?, fresh: Fresh?) -> some View {
+        let plain = String(full.characters)
+        let parts = TextChunks.ranges(in: plain)
+        if parts.count <= 1 {
+            single(full, before: before, fresh: fresh)
+        } else {
+            // Was schon stand, zählt in Zeichen ab dem Anfang; jedes Stück
+            // bekommt seinen Teil davon. Passt es nicht (Formatierung davor
+            // geändert), alles ohne Einblenden, wie bei `single`.
+            let old = before.map { String($0.characters) } ?? ""
+            let fades = fresh != nil && plain.hasPrefix(old)
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(parts, id: \.lowerBound) { r in
+                    let piece = AttributedString(full[full.characters.index(full.startIndex, offsetBy: r.lowerBound)
+                                                      ..< full.characters.index(full.startIndex, offsetBy: r.upperBound)])
+                    let keep = min(r.count, max(0, old.count - r.lowerBound))
+                    single(piece,
+                           before: AttributedString(piece[..<piece.characters.index(piece.startIndex, offsetBy: keep)]),
+                           fresh: fades ? fresh : nil)
+                }
+            }
+        }
+    }
+
+    /// Ein einzelner `Text`, das neue Stück eingeblendet.
+    private static func single(_ full: AttributedString, before: AttributedString?, fresh: Fresh?) -> some View {
         guard let fresh else { return Text(full).fadingIn(1) }
         let old = before.map { String($0.characters) } ?? ""
         // Hat das neue Stück die Formatierung davor verändert (etwa ein
