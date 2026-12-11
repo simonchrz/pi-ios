@@ -111,13 +111,26 @@ struct ChatView: View {
                                 QuestionCard(question: q, sessionID: sessionID, onError: { error = $0 }, focus: $focus)
                             }
                         }
-                        .onGeometryChange(for: CGFloat.self) { geo in geo.size.height } action: { h in
-                            questionsHeight = h
+                        // Messen mit `initial: true`: `onGeometryChange` meldet
+                        // nur Änderungen. Steht die Größe schon beim ersten
+                        // Layout fest (Frage kam im Hintergrund, Chat neu
+                        // geöffnet), käme sonst nie ein Wert.
+                        .background {
+                            GeometryReader { geo in
+                                Color.clear.onChange(of: geo.size.height, initial: true) { _, h in
+                                    questionsHeight = h
+                                }
+                            }
                         }
                     }
-                    .frame(height: min(questionsHeight, Self.questionMaxHeight))
-                    // Neue Fragen später starten nicht mit der alten Höhe.
-                    .onDisappear { questionsHeight = 0 }
+                    // Noch ungemessen (0) nie auf Höhe 0 setzen: Sonst bliebe
+                    // die Karte unsichtbar, obwohl pi auf sie wartet (11.12.).
+                    // Ungemessen gilt nur die Obergrenze.
+                    .frame(height: questionsHeight > 0 ? min(questionsHeight, Self.questionMaxHeight) : nil)
+                    .frame(maxHeight: questionsHeight > 0 ? nil : Self.questionMaxHeight)
+                    // Kein Zurücksetzen der Höhe in onDisappear: Das kam beim
+                    // Öffnen des Chats nach der ersten Messung an und ließ
+                    // die Höhe auf 0 stehen. Neue Fragen messen sich selbst.
                 }
                 Composer(sessionID: sessionID, working: info.working, onError: { error = $0 },
                          acceptsImages: session.acceptsImages, focus: $focus, draft: draftBinding, prefill: $prefill,
