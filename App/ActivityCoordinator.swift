@@ -31,6 +31,9 @@ final class ActivityCoordinator {
     /// Wendet `ActivityPolicy` auf die aktuelle Sessionliste an.
     func sync(_ infos: [SessionInfo]) {
         let plan = ActivityPolicy.plan(infos: infos, active: Set(activities.keys))
+        if !plan.start.isEmpty || !plan.end.isEmpty {
+            print("[Activity] sync: starte \(plan.start), beende \(plan.end)")
+        }
         for id in plan.end { end(id) }
         for info in infos where plan.start.contains(info.id) { start(info) }
     }
@@ -44,8 +47,11 @@ final class ActivityCoordinator {
     }
 
     private func start(_ info: SessionInfo) {
-        guard activities[info.id] == nil,
-              ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        guard activities[info.id] == nil else { return }
+        guard ActivityAuthorizationInfo().areActivitiesEnabled else {
+            print("[Activity] start für \(info.id) übersprungen: Live Activities sind deaktiviert")
+            return
+        }
         let activity: Activity<PiActivityAttributes>
         if let existing = Activity<PiActivityAttributes>.activities.first(where: { $0.attributes.sessionID == info.id }) {
             // Nach einem App-Neustart läuft die Activity womöglich weiter:
@@ -54,12 +60,17 @@ final class ActivityCoordinator {
         } else {
             let attributes = PiActivityAttributes(title: info.name, sessionID: info.id)
             let state = PiActivityContentState(status: .running, detail: "")
-            guard let requested = try? Activity.request(attributes: attributes,
-                                                         contentState: state,
-                                                         pushType: .token) else { return }
-            activity = requested
+            do {
+                activity = try Activity.request(attributes: attributes,
+                                                 contentState: state,
+                                                 pushType: .token)
+            } catch {
+                print("[Activity] request für \(info.id) fehlgeschlagen: \(error)")
+                return
+            }
         }
         activities[info.id] = activity
+        print("[Activity] gestartet für \(info.id) (\(info.title))")
         let id = info.id
         // Hier fassen nur der MainActor und `end()` die Activity an; der
         // Task erbt den MainActor, aber der Compiler weiß nicht, dass
@@ -79,6 +90,7 @@ final class ActivityCoordinator {
     }
 
     private func end(_ sessionID: String) {
+        print("[Activity] beende \(sessionID)")
         tokenTasks[sessionID]?.cancel()
         tokenTasks[sessionID] = nil
         pendingTokens[sessionID] = nil
@@ -96,8 +108,18 @@ final class ActivityCoordinator {
     private func noteToken(_ token: Data, for sessionID: String) async {
         guard enrolledTokens[sessionID] != token else { return }
         pendingTokens[sessionID] = token
-        guard client.state.isReady, activities[sessionID] != nil,
-              let gatewayURL = client.pushGatewayURL else { return }
+        guard client.state.isReady else {
+            print("[Activity] Token für \(sessionID) nicht gemeldet: Verbindung nicht bereit")
+            return
+        }
+        guard activities[sessionID] != nil else {
+            print("[Activity] Token für \(sessionID) nicht gemeldet: Activity weg")
+            return
+        }
+        guard let gatewayURL = client.pushGatewayURL else {
+            print("[Activity] Token für \(sessionID) nicht gemeldet: keine Gateway-URL")
+            return
+        }
         // Dasselbe APNs-Ziel wie der Geräte-Push (PushCoordinator).
         let gateway = PushGateway(baseURL: gatewayURL,
                                   app: PushCoordinator.bundleID,
@@ -109,9 +131,11 @@ final class ActivityCoordinator {
             try await client.registerActivity(handle: handle, for: sessionID)
             enrolledTokens[sessionID] = token
             pendingTokens[sessionID] = nil
+            print("[Activity] Token gemeldet für \(sessionID)")
         } catch {
             // Gateway oder Relay nicht erreichbar/ablehnend: beim nächsten
             // Mal erneut versuchen.
+            print("[Activity] Melden für \(sessionID) fehlgeschlagen: \(error)")
         }
     }
 }
