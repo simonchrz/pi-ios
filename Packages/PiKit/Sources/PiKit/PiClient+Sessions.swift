@@ -158,6 +158,8 @@ extension PiClient {
             if ev.seq <= last { return }
             if ev.seq != last + 1 {
                 // Events verpasst: History neu holen, was inzwischen kommt, puffern.
+                // Ausstehende Deltas vorher anwenden: sie gehören vor die Lücke.
+                s.flushPendingDeltas()
                 s.lastSeq = nil
                 s.buffered = [ev]
                 fetchHistory(s)
@@ -166,6 +168,14 @@ extension PiClient {
         }
         s.lastSeq = ev.seq
         let at = ev.at.dateOrNil ?? Date()
+        if case .assistantDelta(let d) = ev.body {
+            // Bündeln: jedes Delta würde sonst einen Redraw auslösen; der
+            // Reveal-Treiber blendet die Texte selbst sauber ein.
+            s.deltaCoalescer.append(d, at: at)
+            return
+        }
+        // Alle anderen Events bauen auf dem ChatStand auf.
+        s.flushPendingDeltas()
         switch ev.body {
         case .item(let item):
             s.chat.apply(item)

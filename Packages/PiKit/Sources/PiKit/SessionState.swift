@@ -21,6 +21,19 @@ public final class SessionState: Identifiable {
     /// zeichnet die Liste nicht bei jedem Stück einer Antwort neu.
     public private(set) var waiting: WaitActivity?
 
+    /// Büchse für den Delta-Coalescer, lazy angelegt: Der Drain-Block fängt
+    /// `self` schwach, was im init noch nicht erlaubt ist.
+    @ObservationIgnored private var coalescerBox: DeltaCoalescer<Pirc_V1alpha1_AssistantDelta>?
+
+    /// Assistant-Deltas werden hier gesammelt und gebündelt angewendet, damit
+    /// beim Streaming nicht pro Frame neu gezeichnet wird.
+    @ObservationIgnored var deltaCoalescer: DeltaCoalescer<Pirc_V1alpha1_AssistantDelta> {
+        if let c = coalescerBox { return c }
+        let c = DeltaCoalescer { [weak self] batch in self?.applyDeltaBatch(batch) }
+        coalescerBox = c
+        return c
+    }
+
     @ObservationIgnored var ref: SessionRef
     /// Für welches Modell acceptsImages gilt oder gerade erfragt wird.
     @ObservationIgnored var imagesCheckedFor: ModelRef??
@@ -45,6 +58,16 @@ public final class SessionState: Identifiable {
         self.info = info
         self.ref = ref
     }
+
+    /// Wendet ein gebündeltes Delta-Block auf den Chat an.
+    private func applyDeltaBatch(_ batch: [(delta: Pirc_V1alpha1_AssistantDelta, at: Date)]) {
+        for entry in batch { chat.apply(delta: entry.delta, at: entry.at) }
+        refreshWaiting()
+    }
+
+    /// Wendet alle noch offenen Deltas sofort an – für Events, die auf dem
+    /// ChatStand aufbauen (Turn-Ende, fertige Einträge, Geschichtsabruf).
+    func flushPendingDeltas() { deltaCoalescer.flush() }
 
     /// Nach jeder Änderung an `chat` oder `info.working` aufrufen.
     func refreshWaiting() {
