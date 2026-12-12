@@ -272,6 +272,62 @@ private func delta(_ id: String, block: UInt32 = 0, text: String? = nil, thinkin
         #expect(used == ChatUsage(input: 12, output: 3, cacheRead: 0, cacheWrite: 0, cost: 0.01))
     }
 
+    @Test func laufendeEintraegeAendernSichBeiJedemSchritt() {
+        // Der Ansichtsvergleich ist für fertige Einträge nicht mehr tief;
+        // laufende müssen sich trotzdem bei jedem Schritt als geändert
+        // ausweisen, sonst friert der Verlauf ein.
+        var chat = Chat()
+        chat.apply(delta: delta("m1", text: "Hal"), at: Date())
+        let zwischen = chat.items[0]
+        chat.apply(delta: delta("m1", text: "lo"), at: Date())
+        #expect(chat.items[0] != zwischen, "ein Delta muss den Eintrag ändern")
+
+        var call = Pirc_V1alpha1_ToolCall()
+        call.toolCallID = "c1"
+        call.toolName = "bash"
+        call.argumentsJson = "{}"
+        chat.apply(item("", .toolCall(call)))
+        let aufruf = chat.items.last!
+        var progress = Pirc_V1alpha1_ToolProgress()
+        progress.toolCallID = "c1"
+        progress.text = "läuft"
+        chat.apply(progress: progress)
+        #expect(chat.items.last! != aufruf, "Fortschritt muss den Eintrag ändern")
+
+        var result = Pirc_V1alpha1_ToolResult()
+        result.toolCallID = "c1"
+        result.text = "ok"
+        chat.apply(item("e1", .toolResult(result)))
+        #expect(chat.items.last! != aufruf, "das Ergebnis muss den Eintrag ändern")
+    }
+
+    @Test func fertigeEintraegeVergleichenUeberIdentitaet() {
+        // Dokumentiert die Vergleichsregel: Ein fertiger Eintrag ändert sich
+        // nach dem Erzeugen nicht; ID, entryID, turnID und Zeitpunkt
+        // entscheiden, nicht der Inhalt. Zeitstempel und laufender Zustand
+        // gehören aber dazu — ein weitgeschriebener Eintrag ist nie gleich.
+        var chat = Chat()
+        var m = Pirc_V1alpha1_AssistantMessage()
+        m.messageID = "m1"
+        var b = Pirc_V1alpha1_ContentBlock()
+        b.body = .text("Hallo")
+        m.content = [b]
+        chat.apply(item("e1", .assistantMessage(m)))
+        let original = chat.items[0]
+
+        var andererZeitstempel = original
+        andererZeitstempel.at = original.at.addingTimeInterval(-60)
+        #expect(andererZeitstempel != original, "ein anderer Zeitstempel ist eine andere Zeile")
+
+        var weitergeschrieben = original
+        if case .assistant(let blocks, _, _, _, _, _) = weitergeschrieben.content {
+            weitergeschrieben.content = .assistant(
+                blocks: blocks + [ContentBlock(kind: .text, text: " mehr")],
+                streaming: true, stop: nil, error: nil, model: nil, usage: nil)
+        }
+        #expect(weitergeschrieben != original, "was noch läuft, ist nie gleich")
+    }
+
     @Test func stopReasonUndStufenBildenRohwerteAb() {
         #expect(StopReason(.init(rawValue: 2)!) == .length)
         #expect(StopReason(.init(rawValue: 99)!) == nil)

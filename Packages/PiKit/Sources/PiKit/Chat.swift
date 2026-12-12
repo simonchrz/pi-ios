@@ -113,6 +113,23 @@ public struct ChatItem: Identifiable, Equatable, Sendable {
         default: false
         }
     }
+
+    /// Vergleich für die Ansicht: ForEach und `.equatable()` bewerten bei
+    /// jedem Delta alle sichtbaren Zeilen neu — auch die fertigen. Fertige
+    /// Einträge ändern sich nach dem Erzeugen nicht (pi trägt höchstens die
+    /// entryID nach), daher genügen hier ID, entryID, turnID und Zeitpunkt.
+    /// Der frühere tiefe Vergleich von Texten, Blöcken und Bildern kostete
+    /// im Time Profiler Sekunden Main-Thread-Zeit (Zeichenscan und
+    /// materialisierte Kopien je Zeile und Delta). Läuft noch etwas — eine
+    /// Antwort, die kommt, oder ein Aufruf ohne Ergebnis — ändert sich der
+    /// Eintrag bei jedem Schritt; dann wird der Inhalt verglichen. Das ist
+    /// eine Zeile, nicht vierzig.
+    public static func == (lhs: ChatItem, rhs: ChatItem) -> Bool {
+        guard lhs.id == rhs.id, lhs.entryID == rhs.entryID,
+              lhs.turnID == rhs.turnID, lhs.at == rhs.at else { return false }
+        if lhs.isStreaming || rhs.isStreaming { return lhs.content == rhs.content }
+        return true
+    }
 }
 
 /// Was andere pi-Extensions rund um pis Eingabe zeigen (Widgets, Status-Texte).

@@ -141,4 +141,59 @@ struct RenderCostBenchmarkTests {
         print(String(format: "BENCHMARK diff: %.2f ms parsen pro Render, %.4f ms Cache-Treffer (%d Zeilen)",
                      parse, hit, lines.count))
     }
+
+    /// Der Vergleichspfad der Ansicht: Bei jedem Delta bewerten ForEach und
+    /// `.equatable()` alle sichtbaren Zeilen neu — auch die fertigen. Der
+    /// Time Profiler (iPhone, 240 s Streaming) zeigte dafür ~2–3 s
+    /// Main-Thread-Zeit unter `ChatItem.Content.__derived_enum_equals` und
+    /// den dabei materialisierten Kopien, weil `ChatItem.==` die Inhalte
+    /// tief verglich. Zwei Production-Fälle:
+    /// geteilte Strings (live: fertige Zeilen werden unverändert neu
+    /// übergeben — `==` findet per Pointer-Vergleich schnell zusammen) und
+    /// unabhängig erzeugte, gleiche Werte (Replay/Reconnect/History-Merge:
+    /// Strings teilen keinen Speicher — `==` scannt zeichenweise).
+    /// Fertige Einträge ändern sich nach dem Erzeugen nicht (nur die
+    /// entryID wird nachgetragen); gemessen wird der Vergleich von 40
+    /// fertigen Zeilen (39 à 5k Zeichen, eine mit 200k) plus einer laufenden.
+    @Test func zeilenVergleichenProDelta() {
+        let zeit = Date()
+        func antwort(_ id: String, _ text: String, streaming: Bool) -> ChatItem {
+            // Festes Datum: sonst unterschieden sich die unabhängig
+            // erzeugten Zeilen schon im Zeitstempel und == hörte vor dem
+            // Inhalt auf — gemessen würde dann nichts.
+            ChatItem(id: id, entryID: "e-\(id)", turnID: "t", at: zeit,
+                     content: .assistant(blocks: [ContentBlock(kind: .text, text: text)],
+                                         streaming: streaming, stop: nil, error: nil,
+                                         model: nil, usage: nil))
+        }
+        func zeilen(_ gross: Bool) -> [ChatItem] {
+            (0..<40).map { i in
+                antwort("a\(i)", i == 39 && gross ? String(repeating: "Log ", count: 40_000)
+                                                  : String(repeating: "Bauzeile mit etwas Text. ", count: 200),
+                        streaming: false)
+            }
+        }
+        let geteilt = zeilen(false)
+        let geteiltNeu = geteilt                      // dieselben Werte, shared Speicher
+        let eigen = zeilen(true)                      // gleiche Werte, unabhängig erzeugt:
+        let eigenNeu = zeilen(true)                   // kein gemeinsamer Speicher, == scannt
+        let laufAlt = antwort("lauf", String(repeating: "Bauzeile mit etwas Text. ", count: 200), streaming: true)
+        let laufNeu = antwort("lauf", String(repeating: "Bauzeile mit etwas Text. ", count: 200) + " und noch mehr.", streaming: true)
+        let rounds = 100
+        var acc = 0
+        func messen(_ pairs: [(ChatItem, ChatItem)]) -> Double {
+            let start = CFAbsoluteTimeGetCurrent()
+            for _ in 0..<rounds {
+                for (alt, neu) in pairs where alt == neu { acc += 1 }
+            }
+            return (CFAbsoluteTimeGetCurrent() - start) * 1000 / Double(rounds)
+        }
+        let sharedMs = messen(zip(geteilt, geteiltNeu).map { ($0, $1) })
+        let distinctMs = messen(zip(eigen, eigenNeu).map { ($0, $1) })
+        let start2 = CFAbsoluteTimeGetCurrent()
+        for _ in 0..<rounds { if laufAlt == laufNeu { acc += 1 } }
+        let laufMs = (CFAbsoluteTimeGetCurrent() - start2) * 1000 / Double(rounds)
+        print(String(format: "BENCHMARK Vergleich pro Delta: %.3f ms geteilte Zeilen, %.3f ms unabhängige gleiche Zeilen (39 à 5k + 1 à 200k Zeichen), %.4f ms eine laufende (acc=%d)",
+                     sharedMs, distinctMs, laufMs, acc))
+    }
 }
