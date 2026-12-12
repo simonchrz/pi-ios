@@ -52,7 +52,7 @@ private func withTimeout<T: Sendable>(_ what: String, _ body: @escaping @Sendabl
     @MainActor @Test func pingWirdBeantwortet() async throws {
         let (server, url) = try server()
         let socket = URLSessionConnector().connect(to: url, maxMessageBytes: 1 << 20)
-        try await withTimeout("Ping") { try await socket.ping() }
+        _ = try await withTimeout("Ping") { try await socket.ping() }
         socket.close()
         server.stop()
     }

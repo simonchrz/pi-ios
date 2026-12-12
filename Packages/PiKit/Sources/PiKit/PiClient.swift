@@ -53,9 +53,37 @@ public final class PiClient {
     public var relaySoftware: String { connection?.relaySoftware ?? "" }
     /// Der größte Frame, den das Relay annimmt, in Bytes; 0 bis zum Login.
     public var maxFrameBytes: Int { connection?.maxFrameBytes ?? 0 }
+    /// Die Round-Trip-Zeit des letzten Relay-Pings; nil, bis gemessen wurde
+    /// oder die Verbindung nicht steht.
+    public private(set) var relayRTT: Duration?
     /// Die Version dieser App aus ihrer Info.plist.
     public var appVersion: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "–"
+    }
+    /// Zustand des Push-Gateways (geprüft gegen `/healthz`); `.unknown`, bis
+    /// zur ersten Prüfung.
+    public private(set) var gatewayStatus: GatewayStatus = .unknown
+
+    /// Schnappschuss des Verbindungszustands für die Ansicht (Einstellungen,
+    /// „Verbindung“): Relay-Zustand, Netzpfad, Push, Latenz, Gateway.
+    public var connectionHealth: ConnectionHealth {
+        ConnectionHealth(relay: state,
+                         network: netPath,
+                         pushRegistered: pushHandle != nil,
+                         relayIsLocal: relayURL.map(NetworkGate.isLocal) ?? false,
+                         latencyMillis: relayRTT?.milliseconds,
+                         gateway: gatewayStatus)
+    }
+
+    /// Prüft das Push-Gateway gegen `/healthz` und legt das Ergebnis in
+    /// `gatewayStatus`. Ohne abgeleitete Gateway-Adresse gilt sie als nicht
+    /// eingerichtet. Der Transport ist injizbar (Tests).
+    public func refreshGatewayHealth(transport: PushGatewayTransport = URLSessionPushTransport()) async {
+        guard let url = pushGatewayURL else { gatewayStatus = .notConfigured; return }
+        gatewayStatus = await PushGateway(baseURL: url,
+                                          app: Bundle.main.bundleIdentifier ?? "",
+                                          version: appVersion,
+                                          transport: transport).health()
     }
 
     // MARK: Relay-Verwaltung
@@ -223,6 +251,7 @@ public final class PiClient {
         c.onState = { [weak self] in self?.onState($0) }
         c.onFrame = { [weak self] in self?.onFrame($0) }
         c.onRegistered = { [weak self] in self?.tokenUsed() }
+        c.onRTT = { [weak self] in self?.relayRTT = $0 }
         connection = c
     }
 
@@ -302,8 +331,9 @@ public final class PiClient {
             send(.watchPendingHosts(.init()))
             send(.watchKeys(.init()))
         case .connecting:
-            break
+            relayRTT = nil
         default:
+            relayRTT = nil
             failAllPending("Verbindung zum Relay verloren")
             for c in relayPending.values { c.resume(.failure(.notConnected())) }
             relayPending = [:]

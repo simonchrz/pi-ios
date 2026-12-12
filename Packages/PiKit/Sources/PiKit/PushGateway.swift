@@ -40,6 +40,9 @@ public enum PushGatewayError: Error, Equatable, LocalizedError {
 public protocol PushGatewayTransport: Sendable {
     /// Postet `json` als HTTP-Post und liefert Status und Antwortkörper.
     func post(_ url: URL, json: [String: String]) async throws -> (status: Int, body: Data)
+    /// Fragt eine URL per HTTP-Get ab (fuer `/healthz`); liefert Status und
+    /// Antwortkörper.
+    func get(_ url: URL) async throws -> (status: Int, body: Data)
 }
 
 /// Der Post über `URLSession`.
@@ -52,6 +55,12 @@ public struct URLSessionPushTransport: PushGatewayTransport {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try JSONSerialization.data(withJSONObject: json)
         let (data, response) = try await URLSession.shared.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        return (status, data)
+    }
+
+    public func get(_ url: URL) async throws -> (status: Int, body: Data) {
+        let (data, response) = try await URLSession.shared.data(from: url)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         return (status, data)
     }
@@ -115,6 +124,19 @@ public struct PushGateway: Sendable {
             throw PushGatewayError.unavailable("Gateway nicht verfügbar")
         default:
             throw PushGatewayError.unexpected(status)
+        }
+    }
+
+    /// Prueft das Gateway ueber `/healthz`. Wirft nicht: Ein Netzwerkfehler
+    /// wird zu `.unreachable`, damit die Ansicht das Ergebnis immer anzeigen
+    /// kann.
+    public func health() async -> GatewayStatus {
+        let url = baseURL.appending(path: "healthz")
+        do {
+            let (status, _) = try await transport.get(url)
+            return status == 200 ? .healthy : .unhealthy(status: status)
+        } catch {
+            return .unreachable
         }
     }
 

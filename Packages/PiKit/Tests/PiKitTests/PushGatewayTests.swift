@@ -24,6 +24,12 @@ private final class MockTransport: PushGatewayTransport, @unchecked Sendable {
         if let thrown { throw thrown }
         return (status, body)
     }
+
+    func get(_ url: URL) async throws -> (status: Int, body: Data) {
+        lastURL = url
+        if let thrown { throw thrown }
+        return (status, body)
+    }
 }
 
 private let sampleToken = Data([0x0a, 0xbb, 0xff, 0x01, 0x23, 0x45, 0x67, 0x89])
@@ -137,5 +143,38 @@ struct PushGatewayURLTests {
     @Test("Ein nicht-ws-Schema liefert nil")
     func nonWsSchemeIsNil() {
         #expect(PushGatewayURL.from(relay: URL(string: "https://relay.example.com")!) == nil)
+    }
+}
+
+/// Die Gateway-Gesundheit ueber `/healthz`.
+@Suite("Gateway-Health")
+struct GatewayHealthTests {
+    private let baseURL = URL(string: "https://push.example.com")!
+
+    private func gateway(_ transport: MockTransport) -> PushGateway {
+        PushGateway(baseURL: baseURL, app: "de.simonchrz.pi-ios", version: "1.0", transport: transport)
+    }
+
+    @Test("200 heisst gesund, und es wird /healthz gefragt")
+    func healthy() async {
+        let transport = MockTransport(status: 200)
+        let status = await gateway(transport).health()
+        #expect(status == .healthy)
+        #expect(transport.lastURL?.path == "/healthz")
+    }
+
+    @Test("Ein Status ungleich 200 wird als unhealthy gemeldet")
+    func unhealthy() async {
+        let transport = MockTransport(status: 503)
+        let status = await gateway(transport).health()
+        #expect(status == .unhealthy(status: 503))
+    }
+
+    @Test("Ein Netzwerkfehler wird zu unreachable (health wirft nicht)")
+    func unreachable() async {
+        struct Boom: Error {}
+        let transport = MockTransport(status: 200, thrown: Boom())
+        let status = await gateway(transport).health()
+        #expect(status == .unreachable)
     }
 }

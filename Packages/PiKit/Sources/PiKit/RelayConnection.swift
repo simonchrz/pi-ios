@@ -47,12 +47,17 @@ final class RelayConnection {
     var onFrame: (Frame) -> Void = { _ in }
     /// Der Login mit Token ist gelungen: das Token ist verbraucht.
     var onRegistered: () -> Void = {}
+    /// Wird nach jedem Ping mit der Round-Trip-Zeit zum Relay aufgerufen.
+    var onRTT: (Duration) -> Void = { _ in }
 
     /// Der größte Frame, den das Relay annimmt (Welcome); 0 bis zum ersten Login.
     private(set) var maxFrameBytes = 0
 
     /// Software und Version des Relays (Welcome); leer bis zum ersten Login.
     private(set) var relaySoftware = ""
+
+    /// Die Round-Trip-Zeit des letzten Pings; nil bis zum ersten.
+    private(set) var lastRTT: Duration?
 
     private(set) var state: RelayState = .idle {
         didSet { if state != oldValue { onState(state) } }
@@ -190,12 +195,14 @@ final class RelayConnection {
             group.addTask {
                 for await data in stream { try await socket.send(data) }
             }
-            // Das Relay pingt uns; wir pingen es, um eine tote Verbindung zu bemerken.
+            // Das Relay pingt uns; wir pingen es, um eine tote Verbindung zu
+            // bemerken - und missen dabei die Round-Trip-Zeit.
             let interval = options.pingInterval
-            group.addTask {
+            group.addTask { [weak self] in
                 while !Task.isCancelled {
                     try await Task.sleep(for: interval)
-                    try await socket.ping()
+                    let rtt = try await socket.ping()
+                    await self?.recordRTT(rtt)
                 }
             }
             group.addTask { [weak self] in
@@ -218,6 +225,11 @@ final class RelayConnection {
 
     private func deliver(_ frame: Frame) {
         onFrame(frame)
+    }
+
+    private func recordRTT(_ rtt: Duration) {
+        lastRTT = rtt
+        onRTT(rtt)
     }
 
     private func backoff() async {

@@ -11,6 +11,8 @@ final class FakeSocket: WebSocket, @unchecked Sendable {
     private var waiter: CheckedContinuation<Data, Error>?
     private var closed = false
     let onSend: @Sendable (FakeSocket, Data) -> Void
+    /// Die Round-Trip-Zeit, die ping() zurückgibt.
+    var pingRTT: Duration = .milliseconds(20)
 
     init(onSend: @escaping @Sendable (FakeSocket, Data) -> Void) {
         self.onSend = onSend
@@ -51,7 +53,7 @@ final class FakeSocket: WebSocket, @unchecked Sendable {
         }
     }
 
-    func ping() async throws {}
+    func ping() async throws -> Duration { pingRTT }
 
     func close() { close(code: 1000, reason: "") }
 
@@ -84,6 +86,8 @@ final class FakeRelay: WebSocketConnector, @unchecked Sendable {
     var modelTakesImages = true
     /// Wie groß der größte Frame des Relays ist (Welcome.max_frame_bytes).
     var maxFrameBytes = 16 << 20
+    /// Die Round-Trip-Zeit, die die Test-Sockets beim Ping zurückgeben.
+    var pingRTT: Duration = .milliseconds(20)
     /// Ob die Session eine Fragebogen-Frage stellt.
     var withQuestionnaire = false
     /// Ein Launcher-Prozess (pi --pirc-launcher) auf demselben Rechner.
@@ -178,6 +182,7 @@ final class FakeRelay: WebSocketConnector, @unchecked Sendable {
 
     func connect(to url: URL, maxMessageBytes: Int) -> WebSocket {
         let s = FakeSocket { [weak self] socket, data in self?.handle(socket, data) }
+        s.pingRTT = pingRTT
         lock.withLock { sockets.append(s) }
         return s
     }

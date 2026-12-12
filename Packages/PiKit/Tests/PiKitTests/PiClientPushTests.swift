@@ -17,6 +17,7 @@ private final class HandleTransport: PushGatewayTransport, @unchecked Sendable {
     var lastJSON: [String: String]?
     let handle: String
     init(handle: String) { self.handle = handle }
+    func get(_ url: URL) async throws -> (status: Int, body: Data) { (200, Data()) }
     func post(_ url: URL, json: [String: String]) async throws -> (status: Int, body: Data) {
         lastJSON = json
         return (200, Data(#"{"handle":"\#(handle)"}"#.utf8))

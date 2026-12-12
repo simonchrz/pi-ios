@@ -20,7 +20,8 @@ public protocol WebSocket: AnyObject, Sendable {
     func send(_ data: Data) async throws
     /// Die nächste binäre Nachricht. Wirft beim Ende der Verbindung.
     func receive() async throws -> Data
-    func ping() async throws
+    /// Ping an die Gegenseite; liefert die Round-Trip-Zeit bis zum Pong.
+    @discardableResult func ping() async throws -> Duration
     func close()
 }
 
@@ -83,10 +84,11 @@ final class URLSessionSocket: WebSocket, @unchecked Sendable {
         }
     }
 
-    func ping() async throws {
+    func ping() async throws -> Duration {
         // Abbrechbar: haengt das Pong-Ergebnis mal (unter Last beobachtet),
         // darf ein Abbruch der Verbindung nicht blockieren - sonst wartet
         // RelayConnection.serve fuer immer auf diese Aufgabe.
+        let start = ContinuousClock.now
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
                 task.sendPing { error in
@@ -96,6 +98,8 @@ final class URLSessionSocket: WebSocket, @unchecked Sendable {
         } onCancel: {
             task.cancel()
         }
+        // Der Pong ist eingetroffen: die vergangene Zeit ist die Round-Trip-Zeit.
+        return ContinuousClock.now - start
     }
 
     func close() {

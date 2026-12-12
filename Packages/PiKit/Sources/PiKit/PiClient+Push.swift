@@ -31,7 +31,7 @@ extension PiClient {
     /// Nimmt die Push-Registrierung zurück (`UnregisterPush`); das Relay weckt
     /// das Telefon dann nicht mehr.
     public func unregisterPush() async throws {
-        var m = Pirc_V1alpha1_UnregisterPush()
+        let m = Pirc_V1alpha1_UnregisterPush()
         _ = try await relayRequest(.unregisterPush(m))
         pushHandle = nil
     }
