@@ -39,6 +39,10 @@ struct ChatView: View {
     @State private var contextHint = ContextHint()
     @FocusState private var focus: ChatFocus?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Icon und Kreis des „Zum Ende“-Knopfs: wachsen mit der Systemschrift,
+    /// bleiben aber gedeckelt, damit der Knopf nicht übermäßig wird.
+    @ScaledMetric(relativeTo: .body) private var jumpIcon: CGFloat = 16
+    private var jumpIconSize: CGFloat { min(max(jumpIcon, 12), 28) }
 
     private var session: SessionState? { client.sessions[sessionID] }
 
@@ -147,8 +151,8 @@ struct ChatView: View {
                     follow.jumpToEnd().perform(on: $position, reduceMotion: reduceMotion)
                 } label: {
                     Image(systemName: "arrow.down")
-                        .font(.system(size: 16, weight: .semibold))
-                        .frame(width: 40, height: 40)
+                        .font(.system(size: jumpIconSize, weight: .semibold))
+                        .frame(width: jumpIconSize * 2.5, height: jumpIconSize * 2.5)
                         .background(.regularMaterial, in: .circle)
                         .shadow(color: .black.opacity(0.15), radius: 3, y: 1)
                 }

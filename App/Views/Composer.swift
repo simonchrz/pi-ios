@@ -46,6 +46,15 @@ struct Composer: View {
     @State private var showAttach = false
     /// Was die App gerade selbst ins Feld schreibt: kein Einfügen.
     @State private var programmatic: String?
+    /// Größe der Senden-/Stopp-/Anhängen-Knopf-Icons: wächst mit der
+    /// Systemschrift, bleibt aber innerhalb der Eingabezeile (auch bei
+    /// Accessibility-Größen).
+    @ScaledMetric(relativeTo: .title2) private var actionIcon: CGFloat = 30
+    private var actionIconSize: CGFloat { min(max(actionIcon, 24), 44) }
+    /// Das kleine X auf einem Bild-Chip; ähnlich gedeckelt, damit es
+    /// das 64-punkt-Bild nicht ganz verdeckt.
+    @ScaledMetric(relativeTo: .subheadline) private var removeIcon: CGFloat = 20
+    private var removeIconSize: CGFloat { min(max(removeIcon, 16), 28) }
 
     /// Ab dieser Länge wird eingefügter Text nicht mehr in das Feld
     /// geschrieben, sondern als zugeklappter Chip gezeigt.
@@ -155,7 +164,7 @@ struct Composer: View {
                                 Image(systemName: "xmark.circle.fill")
                                     .symbolRenderingMode(.palette)
                                     .foregroundStyle(.white, .black.opacity(0.6))
-                                    .font(.system(size: 20))
+                                    .font(.system(size: removeIconSize))
                             }
                             .padding(3)
                             .accessibilityLabel("Bild entfernen")
@@ -299,14 +308,14 @@ struct Composer: View {
                         do { try await client.abort(sessionID) } catch { onError(error.localizedDescription) }
                     }
                 } label: {
-                    Image(systemName: "stop.circle.fill").font(.system(size: 30))
+                    Image(systemName: "stop.circle.fill").font(.system(size: actionIconSize))
                 }
                 .tint(.red)
                 .accessibilityLabel("Stoppen")
             }
 
             Button { send(.followUp) } label: {
-                Image(systemName: "arrow.up.circle.fill").font(.system(size: 30))
+                Image(systemName: "arrow.up.circle.fill").font(.system(size: actionIconSize))
             }
             .disabled(!canSend)
             .accessibilityLabel("Senden")
@@ -361,7 +370,7 @@ struct Composer: View {
             showAttach = true
         } label: {
             Image(systemName: "plus.circle.fill")
-                .font(.system(size: 30))
+                .font(.system(size: actionIconSize))
                 .foregroundStyle(imagesUnsupported ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
         }
         .disabled(draft.roomForImages == 0 || sending)
