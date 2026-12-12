@@ -56,7 +56,14 @@ public struct PiActivityAttributes: ActivityAttributes {
     public typealias ContentState = PiActivityContentState
     /// Der Name der Session, über dem Status zu zeigen.
     public var title: String
-    public init(title: String) { self.title = title }
+    /// Die Session, zu der diese Activity gehört — damit die App nach
+    /// einem Neustart ihre eigene Activity wiederfindet
+    /// (`Activity.activities`) statt eine zweite zu starten.
+    public var sessionID: String
+    public init(title: String, sessionID: String) {
+        self.title = title
+        self.sessionID = sessionID
+    }
 }
 #endif
 
@@ -91,4 +98,36 @@ extension PiActivityContentState {
     public var label: String { state?.label ?? PiActivityStatus.running.label }
     /// Das SF-Symbol für den Inhalt, wie `label` für Unbekanntes.
     public var symbol: String { state?.symbol ?? PiActivityStatus.running.symbol }
+}
+
+// MARK: - Lebensdauer-Regeln
+
+/// Was mit der Sessionliste geschehen soll: welche Sessions eine Live
+/// Activity bekommen sollen und welche keine mehr haben sollen.
+public struct ActivityPlan: Equatable, Sendable {
+    /// Sessions, für die eine Activity starten soll.
+    public var start: [String]
+    /// Sessions, deren Activity enden soll.
+    public var end: [String]
+
+    public init(start: [String] = [], end: [String] = []) {
+        self.start = start
+        self.end = end
+    }
+}
+
+/// Wann eine Session eine Live Activity bekommt — reine Ableitung aus der
+/// Sessionliste, damit die Regeln ohne ActivityKit testbar sind.
+public enum ActivityPolicy {
+    /// Eine Session, die arbeitet und noch keine Activity hat, bekommt
+    /// eine; eine laufende behält sie. Beendet wird nur, wenn die Session
+    /// weg ist — nicht, wenn pi aufhört zu arbeiten: Zwischen den Turns
+    /// zeigt die Activity den letzten geschobenen Stand (finished,
+    /// failed, question kommt per Push vom Host).
+    public static func plan(infos: [SessionInfo], active: Set<String>) -> ActivityPlan {
+        let present = Set(infos.map(\.id))
+        let start = infos.filter { $0.working && !active.contains($0.id) }.map(\.id).sorted()
+        let end = active.subtracting(present).sorted()
+        return ActivityPlan(start: start, end: end)
+    }
 }

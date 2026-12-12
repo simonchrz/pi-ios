@@ -19,6 +19,9 @@ struct PiApp: App {
     @State private var network: NetworkMonitor
     /// Bringt das APNs-Token zum Relay (PushCoordinator).
     @State private var push: PushCoordinator
+    /// Startet und beendet die Live Activity je Session
+    /// (ActivityCoordinator).
+    @State private var activities: ActivityCoordinator
 
     init() {
         let client = PiClient(deviceLabel: UIDevice.current.name, historyCache: FileHistoryCache())
@@ -31,6 +34,7 @@ struct PiApp: App {
         let network = NetworkMonitor()
         network.start { path in client.networkChanged(path) }
         let push = PushCoordinator(client: client)
+        let activities = ActivityCoordinator(client: client)
         // Das APNs-Token vom App-Delegate zum Koordinators geben.
         AppDelegate.onDeviceToken = { push.noteToken($0) }
         _network = State(initialValue: network)
@@ -39,6 +43,7 @@ struct PiApp: App {
         _background = State(initialValue: background)
         _router = State(initialValue: router)
         _push = State(initialValue: push)
+        _activities = State(initialValue: activities)
     }
 
     var body: some Scene {
@@ -52,11 +57,13 @@ struct PiApp: App {
                 // Anfang und Ende jedes Kompaktierens, auch in Sessions,
                 // die gerade nicht offen sind.
                 .onChange(of: client.sessions.values.map(\.info), initial: true) { _, infos in
+                    activities.sync(infos)
                     if client.state.isReady { compactionTimes.update(infos) }
                 }
                 .onChange(of: client.state.isReady) { _, ready in
                     if ready {
                         push.retryIfPossible()
+                        activities.retryIfPossible()
                     } else {
                         compactionTimes.interrupted()
                     }
@@ -87,6 +94,7 @@ struct PiApp: App {
                 client.connect()
                 if client.isPaired { BackgroundKeeper.requestPermission() }
                 push.retryIfPossible()
+                activities.retryIfPossible()
             case .background:
                 drafts.save()
                 // Was jetzt in der Liste steht, hat man gesehen: ein Push
