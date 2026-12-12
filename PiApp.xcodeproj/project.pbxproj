@@ -13,6 +13,7 @@
 		2D39A367C94B9DC43DC797D1 /* Composer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9BEF876C062085A2C4BFF75D /* Composer.swift */; };
 		2FA06D3659695F461B94B975 /* ExpansionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9B1B2B3B2DCB512603CADAB /* ExpansionStore.swift */; };
 		30A913AE3C8720478EB21E44 /* SessionsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5DD19221F965A72DF4F9779B /* SessionsView.swift */; };
+		376917A481BE01DD15821D3F /* NoticeExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = 2728693249CB8210101B8A2D /* NoticeExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		37AF791533646C2776ED9822 /* ChatImageCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36C244B6F2E1A16E89EFA77C /* ChatImageCache.swift */; };
 		3D4BBEA029AE7D7FDFAD0AE9 /* QuestionnaireRenderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A4B62C80912427B416F91C3 /* QuestionnaireRenderTests.swift */; };
 		3FCCBCB2ACBD996DAB6FEB96 /* PiKit in Frameworks */ = {isa = PBXBuildFile; productRef = 35E9CF56D7C449803F56D002 /* PiKit */; };
@@ -20,6 +21,8 @@
 		477A97D091EE9E4536CE89F6 /* ModelPickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72202E9C56FB9622A26DBD60 /* ModelPickerView.swift */; };
 		4C01D1CB887C71C212DF090A /* NotificationRouterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3F30C0D7F4B5F8677CD5A3D6 /* NotificationRouterTests.swift */; };
 		4D9D7BF3BA1CF37969C68328 /* PiApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = EA2CC6C8E46FBB7A78B43D43 /* PiApp.swift */; };
+		52D021D04323EA4AB6E1A3AB /* NotificationService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D417212EFC6B1E6D36D851B /* NotificationService.swift */; };
+		5D457CC5D3C3256D15D8A975 /* PiKit in Frameworks */ = {isa = PBXBuildFile; productRef = E53F08C1053F204C8E74D05B /* PiKit */; };
 		612929458F633A8928739602 /* QuestionnaireToolView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D165FDF15023D8C99B96B440 /* QuestionnaireToolView.swift */; };
 		6A60694BD684A44E2123A63F /* ChatView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 238DB4601A7B8D7F10822BAC /* ChatView.swift */; };
 		6D5A77431A42474C9B61741C /* MarkdownRenderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AFAEF3AD43B4D5E3FC742F82 /* MarkdownRenderTests.swift */; };
@@ -50,6 +53,13 @@
 			remoteGlobalIDString = 42BE788F11D64D797FBD5DBA;
 			remoteInfo = PiApp;
 		};
+		BCFEFB72541959C63ED2AD46 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = DFF80F1251013FDE90E026CF /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = B39DC6E704D2982480B6D4E8;
+			remoteInfo = NoticeExtension;
+		};
 		C6F132D723DB1C939E33191D /* PBXContainerItemProxy */ = {
 			isa = PBXContainerItemProxy;
 			containerPortal = DFF80F1251013FDE90E026CF /* Project object */;
@@ -67,6 +77,7 @@
 			dstSubfolderSpec = 13;
 			files = (
 				8990F432CDDC89F7B23D2158 /* ShareExtension.appex in Embed Foundation Extensions */,
+				376917A481BE01DD15821D3F /* NoticeExtension.appex in Embed Foundation Extensions */,
 			);
 			name = "Embed Foundation Extensions";
 			runOnlyForDeploymentPostprocessing = 0;
@@ -84,9 +95,11 @@
 		238DB4601A7B8D7F10822BAC /* ChatView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatView.swift; sourceTree = "<group>"; };
 		23B5C8B3646A3EA851224440 /* NewAgentView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NewAgentView.swift; sourceTree = "<group>"; };
 		25A738FE14095E4B8A8E25BC /* MarkdownText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownText.swift; sourceTree = "<group>"; };
+		2728693249CB8210101B8A2D /* NoticeExtension.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = NoticeExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		36C244B6F2E1A16E89EFA77C /* ChatImageCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatImageCache.swift; sourceTree = "<group>"; };
 		37F55A0214756C2EA3215087 /* ShareExtension.appex */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = "wrapper.app-extension"; path = ShareExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 		3A4B62C80912427B416F91C3 /* QuestionnaireRenderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuestionnaireRenderTests.swift; sourceTree = "<group>"; };
+		3D417212EFC6B1E6D36D851B /* NotificationService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationService.swift; sourceTree = "<group>"; };
 		3E9FC1CA9A23296E46F044CA /* PiApp.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = PiApp.entitlements; sourceTree = "<group>"; };
 		3F30C0D7F4B5F8677CD5A3D6 /* NotificationRouterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationRouterTests.swift; sourceTree = "<group>"; };
 		45EC746F7AD06B050E17B4A5 /* RootView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootView.swift; sourceTree = "<group>"; };
@@ -100,6 +113,7 @@
 		84288A3A2AACB1947E184477 /* RenderCostBenchmarkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RenderCostBenchmarkTests.swift; sourceTree = "<group>"; };
 		8B7295644EAC988FA30056D6 /* SessionSheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionSheets.swift; sourceTree = "<group>"; };
 		8F642FD476BA7F026077FED4 /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
+		90D9A85424F0F7889546AB4F /* NoticeExtension.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = NoticeExtension.entitlements; sourceTree = "<group>"; };
 		93522FE08239377CB0F10E4D /* QuickActionRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickActionRouter.swift; sourceTree = "<group>"; };
 		9BEF876C062085A2C4BFF75D /* Composer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Composer.swift; sourceTree = "<group>"; };
 		A9B1B2B3B2DCB512603CADAB /* ExpansionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExpansionStore.swift; sourceTree = "<group>"; };
@@ -112,6 +126,7 @@
 		E7674CB4740B4FA9F8E32191 /* ShareView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareView.swift; sourceTree = "<group>"; };
 		EA2CC6C8E46FBB7A78B43D43 /* PiApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PiApp.swift; sourceTree = "<group>"; };
 		EE06EF2CE6C176D61B31DE3E /* RevealingText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RevealingText.swift; sourceTree = "<group>"; };
+		F0C36380CC4596CE297C3C01 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		FBA976D369A4DF9D6953EE55 /* ShareViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -121,6 +136,14 @@
 			buildActionMask = 2147483647;
 			files = (
 				3FCCBCB2ACBD996DAB6FEB96 /* PiKit in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		BFE1D6AF9C060504872EE52B /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				5D457CC5D3C3256D15D8A975 /* PiKit in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -162,6 +185,16 @@
 			path = Views;
 			sourceTree = "<group>";
 		};
+		3BC4D1E2B06388139DCE35D2 /* NoticeExtension */ = {
+			isa = PBXGroup;
+			children = (
+				F0C36380CC4596CE297C3C01 /* Info.plist */,
+				90D9A85424F0F7889546AB4F /* NoticeExtension.entitlements */,
+				3D417212EFC6B1E6D36D851B /* NotificationService.swift */,
+			);
+			path = NoticeExtension;
+			sourceTree = "<group>";
+		};
 		3EA73C5224C74ACE25D6E648 /* App */ = {
 			isa = PBXGroup;
 			children = (
@@ -200,6 +233,7 @@
 				3EA73C5224C74ACE25D6E648 /* App */,
 				D6514954841D42D6ABF1DC33 /* AppTests */,
 				FF4EB9EE7A25108AAE396A61 /* Config */,
+				3BC4D1E2B06388139DCE35D2 /* NoticeExtension */,
 				AC08CBBDC6E0F4318FEF1866 /* Packages */,
 				A20B50E6B991DF6A43177833 /* ShareExtension */,
 				E13A7BE5F6631B9BAA34B716 /* Products */,
@@ -221,6 +255,7 @@
 		E13A7BE5F6631B9BAA34B716 /* Products */ = {
 			isa = PBXGroup;
 			children = (
+				2728693249CB8210101B8A2D /* NoticeExtension.appex */,
 				0675F6819538B3568AF82530 /* PiApp.app */,
 				03F32155ADBE82259A400FE5 /* PiAppTests.xctest */,
 				37F55A0214756C2EA3215087 /* ShareExtension.appex */,
@@ -270,6 +305,7 @@
 			);
 			dependencies = (
 				4852935F20A088FED8AA24B6 /* PBXTargetDependency */,
+				18210E68DCB7773241B4A92E /* PBXTargetDependency */,
 			);
 			name = PiApp;
 			packageProductDependencies = (
@@ -278,6 +314,25 @@
 			productName = PiApp;
 			productReference = 0675F6819538B3568AF82530 /* PiApp.app */;
 			productType = "com.apple.product-type.application";
+		};
+		B39DC6E704D2982480B6D4E8 /* NoticeExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = F8F4D79F2780AA2E7426BEA7 /* Build configuration list for PBXNativeTarget "NoticeExtension" */;
+			buildPhases = (
+				A96731C95A9B4B047FF43C91 /* Sources */,
+				BFE1D6AF9C060504872EE52B /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = NoticeExtension;
+			packageProductDependencies = (
+				E53F08C1053F204C8E74D05B /* PiKit */,
+			);
+			productName = NoticeExtension;
+			productReference = 2728693249CB8210101B8A2D /* NoticeExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
 		};
 		C3E01E6AAF48EDD6503581F7 /* ShareExtension */ = {
 			isa = PBXNativeTarget;
@@ -315,6 +370,10 @@
 						DevelopmentTeam = "";
 						ProvisioningStyle = Automatic;
 					};
+					B39DC6E704D2982480B6D4E8 = {
+						DevelopmentTeam = "";
+						ProvisioningStyle = Automatic;
+					};
 					C3E01E6AAF48EDD6503581F7 = {
 						DevelopmentTeam = "";
 						ProvisioningStyle = Automatic;
@@ -338,6 +397,7 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
+				B39DC6E704D2982480B6D4E8 /* NoticeExtension */,
 				42BE788F11D64D797FBD5DBA /* PiApp */,
 				0FE78C5E3324EBFFBB10F09D /* PiAppTests */,
 				C3E01E6AAF48EDD6503581F7 /* ShareExtension */,
@@ -357,6 +417,14 @@
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
+		A96731C95A9B4B047FF43C91 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				52D021D04323EA4AB6E1A3AB /* NotificationService.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 		C23F810FB64DE3EDDBA14714 /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
@@ -410,6 +478,11 @@
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
+		18210E68DCB7773241B4A92E /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = B39DC6E704D2982480B6D4E8 /* NoticeExtension */;
+			targetProxy = BCFEFB72541959C63ED2AD46 /* PBXContainerItemProxy */;
+		};
 		3B784781EA6D7E55E8756DA5 /* PBXTargetDependency */ = {
 			isa = PBXTargetDependency;
 			target = 42BE788F11D64D797FBD5DBA /* PiApp */;
@@ -477,6 +550,28 @@
 				TARGETED_DEVICE_FAMILY = "1,2";
 			};
 			name = Debug;
+		};
+		779BD73072FCF8595175C577 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = NoticeExtension/NoticeExtension.entitlements;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = NoticeExtension/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = pi;
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "pi verbindet sich mit dem PiRC-Relay in deinem Heimnetz.";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "de.simonchrz.pi-ios.notices";
+				PRODUCT_NAME = NoticeExtension;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
 		};
 		873C0629F560FC2AE243E363 /* Release */ = {
 			isa = XCBuildConfiguration;
@@ -654,6 +749,28 @@
 			};
 			name = Release;
 		};
+		BC38E8A2E32AFC145A8BD4BB /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = NoticeExtension/NoticeExtension.entitlements;
+				CURRENT_PROJECT_VERSION = 1;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = NoticeExtension/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = pi;
+				INFOPLIST_KEY_NSLocalNetworkUsageDescription = "pi verbindet sich mit dem PiRC-Relay in deinem Heimnetz.";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@executable_path/../../Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = "de.simonchrz.pi-ios.notices";
+				PRODUCT_NAME = NoticeExtension;
+				SDKROOT = iphoneos;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
 		CEAD5121909E6F94FB59CEBA /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
@@ -721,6 +838,15 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
 		};
+		F8F4D79F2780AA2E7426BEA7 /* Build configuration list for PBXNativeTarget "NoticeExtension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				BC38E8A2E32AFC145A8BD4BB /* Debug */,
+				779BD73072FCF8595175C577 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
@@ -736,6 +862,10 @@
 			productName = PiKit;
 		};
 		CAF2C07EEF84760F2AD6E8D6 /* PiKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = PiKit;
+		};
+		E53F08C1053F204C8E74D05B /* PiKit */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = PiKit;
 		};

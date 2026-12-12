@@ -29,6 +29,7 @@ targets:
     dependencies:
       - package: PiKit
       - target: ShareExtension
+      - target: NoticeExtension
     entitlements:
       # App Group mit der Teilen-Erweiterung (ShareInbox).
       path: App/PiApp.entitlements
@@ -108,6 +109,38 @@ targets:
               NSExtensionActivationSupportsWebURLWithMaxCount: 1
               NSExtensionActivationSupportsImageWithMaxCount: 10
               NSExtensionActivationSupportsFileWithMaxCount: 5
+  NoticeExtension:
+    # Schreibt nach einem Push vom Gateway die Mitteilung selbst: liest mit
+    # dem Nur-Lese-Schlüssel die Sessionliste vom Relay (NoticeFetch).
+    type: app-extension
+    platform: iOS
+    sources:
+      - NoticeExtension
+    dependencies:
+      - package: PiKit
+    entitlements:
+      path: NoticeExtension/NoticeExtension.entitlements
+      properties:
+        com.apple.security.application-groups: [group.de.simonchrz.pi-ios]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: de.simonchrz.pi-ios.notices
+        PRODUCT_NAME: NoticeExtension
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: pi
+        INFOPLIST_KEY_NSLocalNetworkUsageDescription: pi verbindet sich mit dem PiRC-Relay in deinem Heimnetz.
+    info:
+      path: NoticeExtension/Info.plist
+      properties:
+        # Das Relay läuft im Klartext im Heimnetz (wie in der App).
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
 schemes:
   PiApp:
     build:

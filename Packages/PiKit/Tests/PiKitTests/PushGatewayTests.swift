@@ -128,11 +128,10 @@ struct PushGatewayURLTests {
         #expect(!(url?.absoluteString.contains("v1alpha1") ?? true))
     }
 
-    @Test("ws wird http")
+    @Test("ws wird http auf dem Port des Gateways (Heimnetz, Gateway neben dem Relay)")
     func wsBecomesHttp() {
         let url = PushGatewayURL.from(relay: URL(string: "ws://relay.test:8443/v1alpha1")!)
-        #expect(url?.scheme == "http")
-        #expect(url?.host == "relay.test")
+        #expect(url?.absoluteString == "http://relay.test:8444")
     }
 
     @Test("Ein nicht-ws-Schema liefert nil")

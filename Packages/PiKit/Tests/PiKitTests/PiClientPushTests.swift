@@ -49,10 +49,10 @@ private final class HandleTransport: PushGatewayTransport, @unchecked Sendable {
         let client = PiClient(store: MemoryStore(), connector: relay, deviceLabel: "test")
         #expect(client.pushGatewayURL == nil)  // noch nicht gekoppelt
         try client.pair(with: JoinLink(relay: relayURL, token: "tok"))
-        // ws://relay.test:8443/v1alpha1 -> http://relay.test (kein Port, kein Pfad)
+        // ws://relay.test:8443/v1alpha1 -> http://relay.test:8444 (Port des Gateways, kein Pfad)
         #expect(client.pushGatewayURL?.scheme == "http")
         #expect(client.pushGatewayURL?.host == "relay.test")
-        #expect(client.pushGatewayURL?.port == nil)
+        #expect(client.pushGatewayURL?.port == 8444)
     }
 
     @Test func enablePushHoltDasHandleVomGatewayUndMeldetEsAnsRelay() async throws {

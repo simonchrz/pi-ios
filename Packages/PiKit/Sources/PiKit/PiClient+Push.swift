@@ -45,4 +45,31 @@ extension PiClient {
         let handle = try await gateway.register(token: apnsToken, environment: environment)
         try await registerPush(handle: handle)
     }
+
+    /// Meldet `readKey` als Nur-Lese-Schlüssel dieses Geräts an
+    /// (`RegisterReadKey`). Mit ihm liest die Notification-Extension nach
+    /// einem Push die Sessionliste, auch vom Sperrbildschirm; mehr darf er
+    /// nicht. Ein neuer ersetzt den alten.
+    public func registerReadKey(_ readKey: DeviceKey) async throws {
+        var m = Pirc_V1alpha1_RegisterReadKey()
+        m.publicKey = readKey.publicKey
+        _ = try await relayRequest(.registerReadKey(m))
+    }
+
+    /// Sorgt dafür, dass die Notification-Extension nach einem Push lesen
+    /// kann: ein Nur-Lese-Schlüssel in `store`, beim Relay für diesen
+    /// Geräteschlüssel eingetragen, mit der Relay-Adresse. Schon erledigt
+    /// (gleiches Relay, gleicher Geräteschlüssel), passiert nichts.
+    public func ensureReadKey(in store: NoticeShareStore) async throws {
+        guard let relayURL, let key else { throw PiError.notConnected() }
+        var share = store.load()
+        let readKey = share.readKey.flatMap { try? DeviceKey(rawRepresentation: $0) } ?? DeviceKey()
+        if share.relay == relayURL, share.registeredFor == key.publicKey,
+           share.readKey == readKey.rawRepresentation { return }
+        try await registerReadKey(readKey)
+        share.relay = relayURL
+        share.readKey = readKey.rawRepresentation
+        share.registeredFor = key.publicKey
+        try store.save(share)
+    }
 }

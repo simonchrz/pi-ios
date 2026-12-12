@@ -63,7 +63,11 @@ struct PiApp: App {
                 }
                 // Entkoppelt führen die Kurzbefehle am App-Icon ins Leere.
                 .onChange(of: client.isPaired, initial: true) { _, paired in
-                    if !paired { QuickActionRouter.shared.publish([]) }
+                    if !paired {
+                        QuickActionRouter.shared.publish([])
+                        // Nur-Lese-Schlüssel und Relay der Notice-Extension vergessen.
+                        NoticeShareStore.shared()?.clear()
+                    }
                 }
                 .onOpenURL { url in
                     // Ein gescannter QR-Code mit pirc://join öffnet die App direkt.
@@ -85,6 +89,11 @@ struct PiApp: App {
                 push.retryIfPossible()
             case .background:
                 drafts.save()
+                // Was jetzt in der Liste steht, hat man gesehen: ein Push
+                // meldet nur, was danach kommt (NoticeExtension).
+                if client.state.isReady {
+                    try? NoticeShareStore.shared()?.markSeen(client.sessions.values.map(\.info))
+                }
                 if client.pushHandle != nil {
                     // Push steht: iOS soll die Verbindung nicht offen halten;
                     // APNs weckt die App, wenn das Relay etwas zu melden hat.
@@ -162,6 +171,10 @@ final class BackgroundKeeper {
     private func finish(_ client: PiClient) {
         watcher?.cancel()
         watcher = nil
+        // Was hier schon gemeldet wurde, meldet ein späterer Push nicht noch einmal.
+        if client.state.isReady {
+            try? NoticeShareStore.shared()?.markSeen(client.sessions.values.map(\.info))
+        }
         client.disconnect()
         endTask()
     }
@@ -213,6 +226,8 @@ final class PushCoordinator {
     private var pendingToken: Data?
     /// Zuletzt erfolgreich gemeldetes Token; Gleiches wird nicht wiederholt.
     private var enrolledToken: Data?
+    /// Läuft gerade ensureReadKey (nicht doppelt anmelden).
+    private var ensuringReadKey = false
 
     init(client: PiClient) {
         self.client = client
@@ -227,6 +242,20 @@ final class PushCoordinator {
     /// Wenn die App in den Vordergrund kommt oder die Verbindung bereit wird.
     func retryIfPossible() {
         tryEnroll()
+        if client.pushHandle != nil, client.state.isReady {
+            Task { @MainActor in await self.ensureReadKey() }
+        }
+    }
+
+    /// Damit die NoticeExtension nach einem Push lesen kann: Nur-Lese-
+    /// Schlüssel beim Relay eintragen und mit der Relay-Adresse in die App
+    /// Group legen. Schon erledigt, passiert nichts. Scheitert es, zeigt ein
+    /// Push nur den festen Text; beim nächsten Vordergrund erneut.
+    private func ensureReadKey() async {
+        guard !ensuringReadKey, let store = NoticeShareStore.shared() else { return }
+        ensuringReadKey = true
+        defer { ensuringReadKey = false }
+        try? await client.ensureReadKey(in: store)
     }
 
     private func tryEnroll() {
@@ -243,6 +272,7 @@ final class PushCoordinator {
                 try await self.client.enablePush(apnsToken: token,
                                                  environment: Self.environment,
                                                  gateway: gateway)
+                await self.ensureReadKey()
             } catch {
                 // Gateway nicht erreichbar oder ablehnend: mit demselben
                 // Token erneut versuchen dürfen.

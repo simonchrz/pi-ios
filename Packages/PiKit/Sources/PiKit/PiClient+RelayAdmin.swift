@@ -21,6 +21,7 @@ extension PiClient {
         if case .issueToken(var v) = body { v.requestID = requestID; body = .issueToken(v) }
         if case .registerPush(var v) = body { v.requestID = requestID; body = .registerPush(v) }
         if case .unregisterPush(var v) = body { v.requestID = requestID; body = .unregisterPush(v) }
+        if case .registerReadKey(var v) = body { v.requestID = requestID; body = .registerReadKey(v) }
         let outcome: Result<Frame?, PiError> = await withCheckedContinuation { (c: CheckedContinuation<Result<Frame?, PiError>, Never>) in
             guard send(body) else {
                 c.resume(returning: .failure(PiError.notConnected()))

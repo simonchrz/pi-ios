@@ -151,6 +151,9 @@ final class FakeRelay: WebSocketConnector, @unchecked Sendable {
     var pushHandles: [String] = []
     /// Wie oft UnregisterPush ankam.
     var unregisteredPushes = 0
+    /// Per RegisterReadKey eingetragene Nur-Lese-Schlüssel; mit ihnen
+    /// angemeldet ist Welcome.read_only gesetzt.
+    var readKeys: Set<Data> = []
     private var nonce = Data()
     private var clientKey = Data()
     private var seq: UInt64 = 5
@@ -270,8 +273,9 @@ final class FakeRelay: WebSocketConnector, @unchecked Sendable {
             signed.append(nonce)
             let pub = try! Curve25519.Signing.PublicKey(rawRepresentation: clientKey)
             let token = helloTokens.last ?? ""
+            let readOnly = readKeys.contains(clientKey)
             guard pub.isValidSignature(a.signature, for: signed),
-                  registered.contains(clientKey) || validTokens.remove(token) != nil
+                  readOnly || registered.contains(clientKey) || validTokens.remove(token) != nil
             else {
                 var e = Pirc_V1alpha1_Error()
                 e.code = .init(rawValue: 10)!
@@ -279,8 +283,9 @@ final class FakeRelay: WebSocketConnector, @unchecked Sendable {
                 socket.push(frame(.error(e)))
                 return
             }
-            registered.insert(clientKey)
+            if !readOnly { registered.insert(clientKey) }
             var w = Pirc_V1alpha1_Welcome()
+            w.readOnly = readOnly
             w.protocolVersion = .init(rawValue: 1)!
             w.maxFrameBytes = UInt32(maxFrameBytes)
             socket.push(frame(.welcome(w)))
@@ -355,6 +360,11 @@ final class FakeRelay: WebSocketConnector, @unchecked Sendable {
             var p = Pirc_V1alpha1_PushChanged()
             p.requestID = r.requestID
             socket.push(frame(.pushChanged(p)))
+        case .registerReadKey(let r):
+            readKeys.insert(r.publicKey)
+            var c = Pirc_V1alpha1_KeyChanged()
+            c.requestID = r.requestID
+            socket.push(frame(.keyChanged(c)))
         case .unregisterPush(let r):
             unregisteredPushes += 1
             var p = Pirc_V1alpha1_PushChanged()

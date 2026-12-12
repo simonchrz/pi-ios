@@ -135,29 +135,35 @@ extension Data {
 
 /// Leitet die Gateway-Adresse von der Relay-Adresse ab.
 ///
-/// Regel: gleicher Host; Schema `wss`→`https`, `ws`→`http`; Port und Pfad
-/// fallen weg. Das setzt voraus, dass Gateway und Relay hinter demselben
-/// Reverse-Proxy auf dem Standard-Port laufen — typisch beim Selbsthosten:
-/// `wss://domain` für das Relay, `https://domain` fürs Gateway, der Proxy
-/// teilt nach Schema/Pfad.
+/// Regel: gleicher Host, der Pfad fällt weg.
+/// - `wss`→`https` ohne Port: Gateway und Relay hinter demselben
+///   Reverse-Proxy auf dem Standard-Port (`wss://domain` fürs Relay,
+///   `https://domain` fürs Gateway, der Proxy teilt nach Pfad).
+/// - `ws`→`http` auf Port 8444, dem Standard-Port von pirc-gateway: ein
+///   Relay im Klartext im Heimnetz hat das Gateway direkt neben sich
+///   (so auf dem Mac: `~/pirc/gateway/run.sh`).
 ///
 /// Liegt das Gateway auf einem anderen Host, einer anderen Subdomain oder
 /// einem anderen Port, ist `from(relay:)` die eine Stelle zum Anpassen — oder
 /// die App setzt die Gateway-URL von Hand.
 public enum PushGatewayURL {
+    /// Wo pirc-gateway ohne `--listen` lauscht.
+    public static let gatewayPort = 8444
+
     public static func from(relay: URL) -> URL? {
         guard let comps = URLComponents(url: relay, resolvingAgainstBaseURL: false) else { return nil }
         let scheme: String
+        var port: Int?
         switch comps.scheme?.lowercased() {
         case "wss": scheme = "https"
-        case "ws": scheme = "http"
+        case "ws": scheme = "http"; port = gatewayPort
         default: return nil
         }
         guard let host = comps.host, !host.isEmpty else { return nil }
         var out = URLComponents()
         out.scheme = scheme
         out.host = host
-        // Port und Pfad bewusst weggelassen (siehe Doku oben).
+        out.port = port
         return out.url
     }
 }

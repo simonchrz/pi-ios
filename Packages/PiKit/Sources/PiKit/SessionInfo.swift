@@ -167,6 +167,9 @@ public struct SessionInfo: Identifiable, Equatable, Sendable {
     public var launcherUnavailable: String
     /// Der Launch, der diesen Prozess gestartet hat (dessen request_id).
     public var launchID: String
+    /// Auf allen Geräten stummgeschaltet (SetMuted): keine Mitteilung für
+    /// ihre Notices, auch nicht nach einem Push.
+    public var notificationsMuted: Bool = false
 
     /// Was die Liste als Titel zeigt.
     public var title: String {
@@ -262,6 +265,7 @@ public struct SessionInfo: Identifiable, Equatable, Sendable {
         launcherDescription = a.launcherDescription
         launcherUnavailable = a.launcherUnavailable
         launchID = a.launchID
+        notificationsMuted = a.notificationsMuted
     }
 
     private static func noticeKind(_ raw: Int) -> NoticeKind? {

@@ -90,7 +90,7 @@ public final class PiClient {
     }
     private let deviceLabel: String
     private let software: String
-    private var key: DeviceKey?
+    private(set) var key: DeviceKey?
     var connection: RelayConnection?
     /// Ob die App verbunden sein will (Vordergrund), unabhängig vom Netz.
     private var wantsConnection = false

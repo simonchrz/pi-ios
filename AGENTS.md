@@ -42,7 +42,11 @@ große eingefügte Texte werden zugeklappt dargestellt.
 - Hintergrund: Arbeitet pi beim Wechsel in den Hintergrund, bleibt die
   Verbindung bis zu 25 s offen; neue Notices (fertig, Fehler, Frage) werden
   lokale Mitteilungen (`BackgroundWatch`, `BackgroundKeeper` in `PiApp.swift`).
-  Kein Push. Tippen auf eine Mitteilung öffnet die Session; nach einem Turn
+  Mit Push (eigenes pirc-gateway, `PushCoordinator`) trennt die App im
+  Hintergrund sofort; das Gateway schickt einen Push mit festem Text, die
+  `NoticeExtension` meldet sich mit dem Nur-Lese-Schlüssel beim Relay an
+  und schreibt die Mitteilung selbst (`NoticeFetch`, `NoticeShare` in der
+  App Group). Tippen auf eine Mitteilung öffnet die Session; nach einem Turn
   kann man direkt aus der Mitteilung antworten (`NotificationRouter`).
 - Entwürfe je Session (`DraftStore`): Text, Chip, Bilder und Dateien bleiben
   beim Verlassen der Session erhalten; Text und Chip auch über einen
