@@ -31,10 +31,12 @@ targets:
       - target: ShareExtension
       - target: NoticeExtension
     entitlements:
-      # App Group mit der Teilen-Erweiterung (ShareInbox).
+      # App Group mit den Erweiterungen (ShareInbox, NoticeShare); APNs-
+      # Sandbox für Development-Builds (Push über das eigene pirc-gateway).
       path: App/PiApp.entitlements
       properties:
         com.apple.security.application-groups: [group.de.simonchrz.pi-ios]
+        aps-environment: development
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: de.simonchrz.pi-ios
