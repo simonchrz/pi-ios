@@ -30,6 +30,7 @@ targets:
       - package: PiKit
       - target: ShareExtension
       - target: NoticeExtension
+      - target: PiLiveActivity
     entitlements:
       # App Group mit den Erweiterungen (ShareInbox, NoticeShare); APNs-
       # Sandbox für Development-Builds (Push über das eigene pirc-gateway).
@@ -143,6 +144,30 @@ targets:
         NSExtension:
           NSExtensionPointIdentifier: com.apple.usernotifications.service
           NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
+  PiLiveActivity:
+    # Live Activity (Sperrbildschirm, Dynamic Island): die App meldet den
+    # Token der Activity beim Gateway an (RegisterActivity); das Relay stößt
+    # Inhaltsänderungen dorthin, das System pusht sie hierheen.
+    type: app-extension
+    platform: iOS
+    sources:
+      - PiLiveActivity
+    dependencies:
+      - package: PiKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: de.simonchrz.pi-ios.liveactivity
+        PRODUCT_NAME: PiLiveActivity
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: pi
+    info:
+      path: PiLiveActivity/Info.plist
+      properties:
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
 schemes:
   PiApp:
     build:

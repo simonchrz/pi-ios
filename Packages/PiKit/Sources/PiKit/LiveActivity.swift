@@ -59,3 +59,36 @@ public struct PiActivityAttributes: ActivityAttributes {
     public init(title: String) { self.title = title }
 }
 #endif
+
+// MARK: - Darstellung (testbar, damit die Widget-View dünn bleibt)
+
+extension PiActivityStatus {
+    /// Das Wort für den Zustand, kurz genug für die Dynamic Island.
+    public var label: String {
+        switch self {
+        case .running: "pi arbeitet"
+        case .finished: "Fertig"
+        case .failed: "Fehlgeschlagen"
+        case .question: "Fragt"
+        }
+    }
+
+    /// Der Name eines SF-Symbols für den Zustand; die Widget-Extension
+    /// macht daraus ein Image. Als String, damit PiKit ohne SwiftUI bleibt.
+    public var symbol: String {
+        switch self {
+        case .running: "hourglass"
+        case .finished: "checkmark.circle.fill"
+        case .failed: "exclamationmark.triangle.fill"
+        case .question: "questionmark.circle.fill"
+        }
+    }
+}
+
+extension PiActivityContentState {
+    /// Das Wort für den Inhalt; ein unbekannter Schreibwert zählt als
+    /// „pi arbeitet“ — die Activity läuft ja.
+    public var label: String { state?.label ?? PiActivityStatus.running.label }
+    /// Das SF-Symbol für den Inhalt, wie `label` für Unbekanntes.
+    public var symbol: String { state?.symbol ?? PiActivityStatus.running.symbol }
+}

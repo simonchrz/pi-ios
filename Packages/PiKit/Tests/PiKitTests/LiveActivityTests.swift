@@ -28,4 +28,26 @@ struct LiveActivityTests {
         let data = try JSONEncoder().encode(c)
         #expect(try JSONDecoder().decode(PiActivityContentState.self, from: data) == c)
     }
+
+    @Test("Jeder Zustand hat ein eigenes Wort und Symbol")
+    func presentation() {
+        #expect(PiActivityStatus.running.label == "pi arbeitet")
+        #expect(PiActivityStatus.finished.label == "Fertig")
+        #expect(PiActivityStatus.failed.label == "Fehlgeschlagen")
+        #expect(PiActivityStatus.question.label == "Fragt")
+        #expect(PiActivityStatus.running.symbol == "hourglass")
+        #expect(PiActivityStatus.finished.symbol == "checkmark.circle.fill")
+        #expect(PiActivityStatus.failed.symbol == "exclamationmark.triangle.fill")
+        #expect(PiActivityStatus.question.symbol == "questionmark.circle.fill")
+        // Symbole sind eindeutig, sonst verwechselt die Ansicht Zustände.
+        let all = [PiActivityStatus.running, .finished, .failed, .question].map(\.symbol)
+        #expect(Set(all).count == all.count)
+    }
+
+    @Test("Ein unbekannter Schreibwert sieht aus wie „pi arbeitet“")
+    func unknownLooksLikeRunning() {
+        let c = PiActivityContentState(status: "irgenwas-neues")
+        #expect(c.label == PiActivityStatus.running.label)
+        #expect(c.symbol == PiActivityStatus.running.symbol)
+    }
 }
