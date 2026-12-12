@@ -59,11 +59,52 @@ public enum ToolDisplay: Equatable, Sendable {
         return text
     }
 
-    /// Lange Ausgaben kürzen, damit die Liste flüssig bleibt.
+    /// Lange Ausgaben kürzen, damit die Liste flüssig bleibt. Ein laufender
+    /// Aufruf rendert bei jedem Fortschrittsschritt neu, deshalb kein
+    /// ganzer Split (eine Substring-Allokation pro Zeile; gesprächige
+    /// Ausgaben liegen im Megabyte-Bereich): Schnitt am maxLines-ten
+    /// Zeilenende, Restzahl per utf8-Scan gezählt.
     public static func clipLines(_ text: String, maxLines: Int = 200) -> String {
-        let all = text.split(separator: "\n", omittingEmptySubsequences: false)
-        guard all.count > maxLines else { return text }
-        return all.prefix(maxLines).joined(separator: "\n") + "\n… \(all.count - maxLines) weitere Zeilen"
+        var search = text.startIndex
+        var cut: String.Index?
+        var found = 0
+        for _ in 0..<maxLines {
+            guard let newline = text.range(of: "\n", range: search..<text.endIndex) else { break }
+            found += 1
+            cut = newline.lowerBound
+            search = newline.upperBound
+        }
+        guard found == maxLines, let cut else {
+            // Weniger Zeilen als maxLines: alles wird gezeigt.
+            guard maxLines == 0 else { return text }
+            var newlines = 0
+            var whole = text
+            whole.withUTF8 { raw in
+                var i = 0
+                while i < raw.count {
+                    if raw[i] == 0x0A { newlines += 1 }
+                    i += 1
+                }
+            }
+            return "\n… \(newlines + 1) weitere Zeilen"
+        }
+        var restNewlines = 0
+        // UTF8View-Iteration validiert pro Byte und ist hier eine
+        // Größenordnung zu langsam. Rohe UTF-8-Bytes zählen ist genauso
+        // richtig, weil 0x0A ("\n") in UTF-8 nie ein Folge-Byte sein kann.
+        var rest = text[cut...]
+        rest.withUTF8 { raw in
+            // Unchecked-Pointer: bounds-geprüfter Index kostet hier spürbar.
+            guard let bytes = raw.baseAddress else { return }
+            var i = 0
+            while i < raw.count {
+                if bytes[i] == 0x0A { restNewlines += 1 }
+                i += 1
+            }
+        }
+        // Das Zeilenende bei `cut` selbst beendet die letzte sichtbare
+        // Zeile, der Rest zählt ab dort — so wie `split` die Zeilen zählt.
+        return String(text[..<cut]) + "\n… \(restNewlines) weitere Zeilen"
     }
 }
 

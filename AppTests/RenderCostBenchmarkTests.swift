@@ -93,6 +93,40 @@ struct RenderCostBenchmarkTests {
                      perFrame, miss))
     }
 
+    /// Ein gesprächiger Build-Log: ~20k Zeilen, ANSI-Farben und am Ende
+    /// Fortschrittsbalken mit \r, wie sie laufende Befehle ausgeben.
+    static func chattyLog() -> String {
+        var out = ""
+        out.reserveCapacity(2_000_000)
+        for i in 0..<20_000 {
+            if i % 500 == 0 {
+                out += "\u{1B}[32mCompiling module \(i / 500)…\u{1B}[0m"
+            } else {
+                out += "[\(i)] Bauzeile mit ein bisschen Text und der Zahl \(i).\n"
+            }
+            if i % 97 == 0 { out += "\r  [====    ] 42 %" }
+        }
+        return out
+    }
+
+    /// Laufende Tool-Aufrufe zeichnen bei jedem Fortschrittsschritt neu; pro
+    /// Zeichnen laufen `clipLines` und `ToolOutputLine.last` über die ganze
+    /// Ausgabe. Früher splitteten beide die komplette Ausgabe; jetzt scannt
+    /// `clipLines` nur bis Zeile 200 und zählt den Rest über rohe UTF-8-
+    /// Bytes, `ToolOutputLine.last` sucht rückwärts nur die letzte Zeile.
+    @Test func laufendeToolAusgabe() {
+        let log = Self.chattyLog()
+        print("BENCHMARK log: \(log.utf8.count / 1024) KB, \(log.split(separator: "\n").count) Zeilen")
+        let rounds = 10
+        let clipStart = CFAbsoluteTimeGetCurrent()
+        for _ in 0..<rounds { _ = ToolDisplay.clipLines(log) }
+        let clip = (CFAbsoluteTimeGetCurrent() - clipStart) * 1000 / Double(rounds)
+        let lastStart = CFAbsoluteTimeGetCurrent()
+        for _ in 0..<rounds { _ = ToolOutputLine.last(in: log) }
+        let last = (CFAbsoluteTimeGetCurrent() - lastStart) * 1000 / Double(rounds)
+        print(String(format: "BENCHMARK laufende Ausgabe: %.2f ms clipLines, %.2f ms ToolOutputLine.last pro Zeichnen", clip, last))
+    }
+
     /// Diffs: parsen pro Render (bisher) gegen Cache-Treffer (neu).
     @Test func diffZeilenParsen() {
         let diff = Self.diffText()

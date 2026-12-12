@@ -82,8 +82,15 @@ import Testing
 
     @Test func letzteZeileDerAusgabe() {
         #expect(ToolOutputLine.last(in: nil) == nil)
+        #expect(ToolOutputLine.last(in: "") == nil)
         #expect(ToolOutputLine.last(in: "a\nb\n\n  \n") == "b")
         #expect(ToolOutputLine.last(in: "Laden 10%\rLaden 50%\rLaden 90%") == "Laden 90%")
         #expect(ToolOutputLine.last(in: "\u{1B}[1;32m✓ build\u{1B}[0m  2m3s\n") == "✓ build  2m3s")
+        // Rückwärts-Scan: leere Zeilen und der letzte Trenner werden
+        // übersprungen, genau wie der frühere Split mit omitEmpty.
+        #expect(ToolOutputLine.last(in: "a\r\nb\r\n") == "b")
+        #expect(ToolOutputLine.last(in: "\r\n\n\r") == nil)
+        #expect(ToolOutputLine.last(in: "\u{1B}[0m") == nil)
+        #expect(ToolOutputLine.last(in: "einzeln") == "einzeln")
     }
 }

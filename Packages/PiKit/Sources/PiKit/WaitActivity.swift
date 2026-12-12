@@ -191,13 +191,36 @@ public struct WaitActivity: Equatable, Sendable {
 public enum ToolOutputLine {
     public static func last(in text: String?) -> String? {
         guard let text, !text.isEmpty else { return nil }
-        // isNewline trennt auch an "\r" (und "\r\n" als ein Zeichen): Was ein
-        // Fortschrittsbalken überschreibt, ist so eine eigene, frühere Zeile.
-        for line in text.split(whereSeparator: \.isNewline).reversed() {
-            let clean = stripANSI(String(line)).trimmingCharacters(in: .whitespaces)
-            if !clean.isEmpty { return clean }
+        // Rückwärts scannen und nur die Kandidaten-Zeile(n) sammeln: Ein
+        // ganzer Split über gesprächige Ausgaben (Megabyte, zehntausende
+        // Zeilen) ist für diese eine Zeile vergeudete Arbeit — aufgerufen
+        // wird das bei jedem Fortschrittsschritt eines laufenden Aufrufs.
+        // Trenner bleiben alle Zeilenenden (`isNewline`, also auch `\r`):
+        // Was ein Fortschrittsbalken überschreibt, ist so eine eigene,
+        // frühere Zeile.
+        var candidate: [Character] = [] // verkehrt herum, von hinten gelesen
+        var end = text.endIndex
+        while end > text.startIndex {
+            let previous = text.index(before: end)
+            let character = text[previous]
+            if character.isNewline {
+                if let line = clean(candidate) { return line }
+                candidate.removeAll(keepingCapacity: true)
+            } else {
+                candidate.append(character)
+            }
+            end = previous
         }
-        return nil
+        return clean(candidate)
+    }
+
+    /// Eine Sammel-Zeile auswerten: ANSI und Leerraum raus; leer heißt
+    /// „weiter zurückscannen“.
+    private static func clean(_ reversedLine: [Character]) -> String? {
+        guard !reversedLine.isEmpty else { return nil }
+        let clean = stripANSI(String(reversedLine.reversed()))
+            .trimmingCharacters(in: .whitespaces)
+        return clean.isEmpty ? nil : clean
     }
 
     /// Entfernt CSI-Folgen wie `ESC[1;32m`.

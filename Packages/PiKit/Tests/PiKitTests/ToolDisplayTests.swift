@@ -254,6 +254,18 @@ import Testing
         #expect(clipped.split(separator: "\n").count == 201)
     }
 
+    @Test func clipLinesGenaueGrenze() {
+        // Genau maxLines Zeilen: unverändert (so wie der frühere Split
+        // zählte: count > maxLines, nicht ≥).
+        let genau = (1..<201).map { "Zeile \($0)" }.joined(separator: "\n")
+        #expect(ToolDisplay.clipLines(genau) == genau)
+        // Eine Zeile zu viel plus terminierender Zeilenwechsel: die letzte
+        // Zeile ist leer, zählt aber wie der frühere Split mit
+        // omittingEmptySubsequences: false.
+        let mitTrenner = genau + "\n"
+        #expect(ToolDisplay.clipLines(mitTrenner).hasSuffix("\n… 1 weitere Zeilen"))
+    }
+
     private static func tool(_ outcome: ToolOutcome?) -> ChatItem {
         ChatItem(id: UUID().uuidString, content: .tool(name: "bash", arguments: "{}", progress: nil, outcome: outcome))
     }
