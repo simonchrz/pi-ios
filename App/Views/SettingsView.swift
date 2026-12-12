@@ -13,6 +13,7 @@ struct SettingsView: View {
                 LabeledContent("Status", value: statusText)
                 Button("Neu verbinden") { client.reconnectNow() }
             }
+            ConnectionHealthView(health: client.connectionHealth)
             Section {
                 LabeledContent("Relay", value: client.relaySoftware.isEmpty ? "–" : client.relaySoftware)
                 LabeledContent("App", value: client.appVersion)
@@ -43,6 +44,8 @@ struct SettingsView: View {
         }
         .navigationTitle("Einstellungen")
         .navigationBarTitleDisplayMode(.inline)
+        .task { await client.refreshGatewayHealth() }
+        .refreshable { await client.refreshGatewayHealth() }
         .toolbar {
             ToolbarItem(placement: .confirmationAction) { Button("Fertig") { dismiss() } }
         }
@@ -70,5 +73,47 @@ struct SettingsView: View {
         case .offline(let reason): "Offline: \(reason)"
         case .refused(let reason): "Abgelehnt: \(reason)"
         }
+    }
+}
+
+/// Der Bereich „Verbindung“ in den Einstellungen: Latenz, Gateway-Gesundheit
+/// und (bei lokalem Relay) die Heimnetz-Erreichbarkeit. Eigene View über dem
+/// `ConnectionHealth`-Schnappschuss, damit die Render-Tests jeden Zustand
+/// durch SwiftUI jagen können, ohne einen gekoppelten Client zu brauchen.
+struct ConnectionHealthView: View {
+    let health: ConnectionHealth
+
+    var body: some View {
+        Section {
+            LabeledContent("Latenz", value: latencyText)
+            LabeledContent("Gateway", value: gatewayText)
+            if health.relayIsLocal {
+                LabeledContent("Heimnetz", value: homeText)
+            }
+        } header: {
+            Text("Verbindung")
+        } footer: {
+            Text("Latenz aus dem Relay-Ping; Gateway ist der Push-Dienst. Zum Neu prüfen nach unten ziehen.")
+        }
+    }
+
+    private var latencyText: String {
+        guard let ms = health.latencyMillis else { return "–" }
+        return "\(ms) ms"
+    }
+
+    private var gatewayText: String {
+        switch health.gateway {
+        case .notConfigured: "nicht eingerichtet"
+        case .healthy: "OK"
+        case .unhealthy(let status): "Fehler (\(status))"
+        case .unreachable: "nicht erreichbar"
+        case .unknown: "–"
+        }
+    }
+
+    private var homeText: String {
+        guard health.network != nil else { return "–" }
+        return health.isHomeReachable ? "erreichbar" : "nicht erreichbar"
     }
 }
