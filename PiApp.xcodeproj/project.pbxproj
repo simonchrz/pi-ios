@@ -39,6 +39,7 @@
 		E3189086ACDACAFDDC0C63C7 /* ChatTranscript.swift in Sources */ = {isa = PBXBuildFile; fileRef = 516AEF84AE84F1B4E3FEB675 /* ChatTranscript.swift */; };
 		E4FA8EFDA389DE599BC99F41 /* NewAgentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23B5C8B3646A3EA851224440 /* NewAgentView.swift */; };
 		E8B603C191C0A00391E9A53C /* ContextViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5D9F01A4AFA7A70C7488DAD /* ContextViews.swift */; };
+		E9E056457E143D3F0051C064 /* RenderCostBenchmarkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 84288A3A2AACB1947E184477 /* RenderCostBenchmarkTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -96,6 +97,7 @@
 		7A9A2B756BD0DAC7B8266603 /* QuestionCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuestionCard.swift; sourceTree = "<group>"; };
 		7D9A15AE6B688BEBC2D5CEDC /* RelayAdminView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayAdminView.swift; sourceTree = "<group>"; };
 		80C54A616A11F285DFC0A088 /* ChatItemView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ChatItemView.swift; sourceTree = "<group>"; };
+		84288A3A2AACB1947E184477 /* RenderCostBenchmarkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RenderCostBenchmarkTests.swift; sourceTree = "<group>"; };
 		8B7295644EAC988FA30056D6 /* SessionSheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionSheets.swift; sourceTree = "<group>"; };
 		8F642FD476BA7F026077FED4 /* Signing.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
 		93522FE08239377CB0F10E4D /* QuickActionRouter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickActionRouter.swift; sourceTree = "<group>"; };
@@ -211,6 +213,7 @@
 				AFAEF3AD43B4D5E3FC742F82 /* MarkdownRenderTests.swift */,
 				3F30C0D7F4B5F8677CD5A3D6 /* NotificationRouterTests.swift */,
 				3A4B62C80912427B416F91C3 /* QuestionnaireRenderTests.swift */,
+				84288A3A2AACB1947E184477 /* RenderCostBenchmarkTests.swift */,
 			);
 			path = AppTests;
 			sourceTree = "<group>";
@@ -400,6 +403,7 @@
 				6D5A77431A42474C9B61741C /* MarkdownRenderTests.swift in Sources */,
 				4C01D1CB887C71C212DF090A /* NotificationRouterTests.swift in Sources */,
 				3D4BBEA029AE7D7FDFAD0AE9 /* QuestionnaireRenderTests.swift in Sources */,
+				E9E056457E143D3F0051C064 /* RenderCostBenchmarkTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

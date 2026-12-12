@@ -231,7 +231,7 @@ struct CodeBlock: View {
         VStack(alignment: .leading, spacing: 4) {
             header
             ScrollView(.horizontal, showsIndicators: false) {
-                MarkdownBlockView.fading(cachedHighlight(code),
+                MarkdownBlockView.fading(displayedHighlight,
                                          before: fresh?.before.flatMap(\.codeText).map(cachedHighlight),
                                          fresh: fresh)
                     .font(.footnote.monospaced())
@@ -241,6 +241,24 @@ struct CodeBlock: View {
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 8))
+    }
+
+    /// Der gefärbte Code, ohne beim Streaming jeden Frame den ganzen Block
+    /// neu durch die Regex zu jagen: Nur der festgelegte Anfang wird gefärbt
+    /// (das ist ein Cache-Treffer, er ändert sich erst wenn ein Stück
+    /// festlegt), das frische Ende bleibt ungefärbt, bis es festlegt. Beim
+    /// letzten Bild (alles festgelegt) ist der ganze Block gefärbt.
+    private var displayedHighlight: AttributedString {
+        guard let fresh else { return cachedHighlight(code) }
+        guard let settledText = fresh.before?.codeText, !settledText.isEmpty,
+              code.hasPrefix(settledText) else {
+            // Ganzer neuer Block (oder Anfang hat sich verschoben): ohne
+            // Färbung zeigen, statt pro Frame alles neu einzufärben.
+            return AttributedString(code)
+        }
+        let settled = cachedHighlight(settledText)
+        let tailStart = code.index(code.startIndex, offsetBy: settledText.count)
+        return settled + AttributedString(String(code[tailStart...]))
     }
 
     /// Sprache links, Kopieren rechts.

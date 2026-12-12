@@ -389,10 +389,16 @@ struct ToolView: View {
 struct DiffView: View {
     let diff: String
 
+    /// Die Zeilen eines Diff sind fertig, ändern sich aber nie; der Verlauf
+    /// zeichnet aber oft neu (Streaming, Auf-/Zuklappen). Also einmal pro
+    /// Diff merken statt bei jedem Render neu parsen.
+    private static let lineCache = SmallCache<String, [DiffLines.Line]>(capacity: 8)
+
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
+        let lines = Self.lineCache.value(for: diff) { DiffLines.lines(of: $0) }
+        return ScrollView(.horizontal, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(DiffLines.lines(of: diff).enumerated()), id: \.offset) { _, line in
+                ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
                     Text(line.text.isEmpty ? " " : line.text)
                         .font(.caption.monospaced())
                         .foregroundStyle(line.kind == .hunk ? .secondary : .primary)
