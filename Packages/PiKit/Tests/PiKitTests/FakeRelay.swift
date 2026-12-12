@@ -147,6 +147,10 @@ final class FakeRelay: WebSocketConnector, @unchecked Sendable {
     var issuedTokens: [(Pirc_V1alpha1_Role, String)] = []
     /// Ob IssueToken mit INVALID abgewiesen wird.
     var refuseIssue = false
+    /// Handles, die per RegisterPush gemeldet wurden, in Reihenfolge.
+    var pushHandles: [String] = []
+    /// Wie oft UnregisterPush ankam.
+    var unregisteredPushes = 0
     private var nonce = Data()
     private var clientKey = Data()
     private var seq: UInt64 = 5
@@ -346,6 +350,16 @@ final class FakeRelay: WebSocketConnector, @unchecked Sendable {
             exp.seconds = 1_900_000_000
             t.expiresAt = exp
             socket.push(frame(.tokenIssued(t)))
+        case .registerPush(let r):
+            pushHandles.append(r.handle)
+            var p = Pirc_V1alpha1_PushChanged()
+            p.requestID = r.requestID
+            socket.push(frame(.pushChanged(p)))
+        case .unregisterPush(let r):
+            unregisteredPushes += 1
+            var p = Pirc_V1alpha1_PushChanged()
+            p.requestID = r.requestID
+            socket.push(frame(.pushChanged(p)))
         case .subscribeSessions:
             var l = Pirc_V1alpha1_SessionList()
             l.sessions = [entry(announcement(), ref)]

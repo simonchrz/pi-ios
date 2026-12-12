@@ -35,6 +35,10 @@ public final class PiClient {
     /// Die letzte neue Notice einer schon bekannten Session (Turn fertig,
     /// Fehler, Frage), für Haptik im Vordergrund; nil bis zur ersten.
     public private(set) var latestNotice: NoticeEvent?
+    /// Das beim Relay gemerkte Gateway-Handle für diesen Schlüssel; nil, wenn
+    /// für Push nicht (mehr) registriert. Setter ist internal: schreibt nur die
+    /// Push-Registrierung in PiKit, die App liest nur.
+    public internal(set) var pushHandle: PushHandle?
 
     public var isPaired: Bool { relayURL != nil }
     public var publicKeyText: String { key?.publicKeyText ?? "" }
@@ -277,6 +281,7 @@ public final class PiClient {
         listing = nil
         pendingHosts = []
         registeredKeys = []
+        pushHandle = nil
         for c in relayPending.values { c.resume(.failure(.notConnected())) }
         relayPending = [:]
         failAllPending("Verbindung getrennt")
@@ -386,6 +391,10 @@ public final class PiClient {
             }
         case .tokenIssued(let t):
             if let c = relayPending.removeValue(forKey: t.requestID) {
+                c.resume(.success(f))
+            }
+        case .pushChanged(let p):
+            if let c = relayPending.removeValue(forKey: p.requestID) {
                 c.resume(.success(f))
             }
         default:
