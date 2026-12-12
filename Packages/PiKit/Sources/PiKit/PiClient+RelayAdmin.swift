@@ -8,7 +8,7 @@ import SwiftProtobuf
 extension PiClient {
 
     /// Schickt einen Request ans Relay und wartet auf die Bestätigung
-    /// (HostDecided, KeyChanged, TokenIssued, PushChanged); wirft bei einem Error.
+    /// (HostDecided, KeyChanged, TokenIssued, PushChanged, ActivityChanged); wirft bei einem Error.
     func relayRequest(_ incoming: Frame.OneOf_Body, timeout limit: Duration = requestTimeout) async throws -> Frame? {
         guard state.isReady else { throw PiError.notConnected() }
         let requestID = UUID().uuidString
@@ -22,6 +22,8 @@ extension PiClient {
         if case .registerPush(var v) = body { v.requestID = requestID; body = .registerPush(v) }
         if case .unregisterPush(var v) = body { v.requestID = requestID; body = .unregisterPush(v) }
         if case .registerReadKey(var v) = body { v.requestID = requestID; body = .registerReadKey(v) }
+        if case .registerActivity(var v) = body { v.requestID = requestID; body = .registerActivity(v) }
+        if case .unregisterActivity(var v) = body { v.requestID = requestID; body = .unregisterActivity(v) }
         let outcome: Result<Frame?, PiError> = await withCheckedContinuation { (c: CheckedContinuation<Result<Frame?, PiError>, Never>) in
             guard send(body) else {
                 c.resume(returning: .failure(PiError.notConnected()))

@@ -155,6 +155,12 @@ final class FakeRelay: WebSocketConnector, @unchecked Sendable {
     var pushHandles: [String] = []
     /// Wie oft UnregisterPush ankam.
     var unregisteredPushes = 0
+    /// Handles, die per RegisterActivity gemeldet wurden, je Session-ID.
+    var activityHandles: [String: String] = [:]
+    /// Session-IDs, für die UnregisterActivity ankam.
+    var unregisteredActivities: [String] = []
+    /// Ob RegisterActivity mit SESSION_NOT_FOUND abgewiesen wird.
+    var refuseActivity = false
     /// Per RegisterReadKey eingetragene Nur-Lese-Schlüssel; mit ihnen
     /// angemeldet ist Welcome.read_only gesetzt.
     var readKeys: Set<Data> = []
@@ -375,6 +381,26 @@ final class FakeRelay: WebSocketConnector, @unchecked Sendable {
             var p = Pirc_V1alpha1_PushChanged()
             p.requestID = r.requestID
             socket.push(frame(.pushChanged(p)))
+        case .registerActivity(let r):
+            // Wie das Relay: die Session muss leben.
+            if refuseActivity || (r.session.sessionID != "s1" && r.session.sessionID.isEmpty) {
+                var e = Pirc_V1alpha1_Error()
+                e.code = .sessionNotFound
+                e.message = "session not found"
+                e.requestID = r.requestID
+                socket.push(frame(.error(e)))
+                return
+            }
+            activityHandles[r.session.sessionID] = r.handle
+            var a = Pirc_V1alpha1_ActivityChanged()
+            a.requestID = r.requestID
+            socket.push(frame(.activityChanged(a)))
+        case .unregisterActivity(let r):
+            unregisteredActivities.append(r.session.sessionID)
+            activityHandles[r.session.sessionID] = nil
+            var a = Pirc_V1alpha1_ActivityChanged()
+            a.requestID = r.requestID
+            socket.push(frame(.activityChanged(a)))
         case .subscribeSessions:
             var l = Pirc_V1alpha1_SessionList()
             l.sessions = [entry(announcement(), ref)]

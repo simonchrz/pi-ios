@@ -66,8 +66,16 @@ public struct URLSessionPushTransport: PushGatewayTransport {
     }
 }
 
+/// Was für ein Token beim Gateway registriert wird: ein normaler
+/// Geräte-Push (`device`, der Standard des Gateways) oder das Token einer
+/// Live Activity (`activity`; docs/gateway.md im PiRC-Repo).
+public enum PushTokenKind: String, Sendable {
+    case device
+    case activity
+}
+
 /// Registriert das APNs-Token am Gateway und holt das Handle, mit dem das
-/// Relay später wecken kann (docs/gateway.md, Abschnitt „Registrieren").
+/// Relay später wecken kann (docs/gateway.md, Abschnitt „Registrieren“).
 ///
 /// Der Gateway läuft beim Herausgeber (push.pirc.dev) oder — für
 /// Selbstgehostetes wie diese App — auf eigener Domain. Die Bundle-ID muss
@@ -95,15 +103,22 @@ public struct PushGateway: Sendable {
     /// - Parameter environment: `"development"` (Sandbox, ein Development-
     ///   Build) oder `"production"` (App Store). Das Gateway leitet daran
     ///   die APNs-Umgebung weiter.
-    public func register(token: Data, environment: String) async throws -> PushHandle {
+    /// - Parameter kind: `.device` (normaler Geräte-Push, Gateway-Standard)
+    ///   oder `.activity` (das Token einer Live Activity).
+    public func register(token: Data, environment: String,
+                         kind: PushTokenKind = .device) async throws -> PushHandle {
         let url = baseURL.appending(path: "v1/register")
-        let body: [String: String] = [
+        var body: [String: String] = [
             "platform": "apns",
             "token": token.hexEncodedString,
             "environment": environment,
             "app": app,
             "version": version,
         ]
+        // Kein `kind` ist für das Gateway dasselbe wie "device"; nur der
+        // Aktivitäts-Token bekommt den Marker, damit die normale
+        // Registrierung unverändert bleibt.
+        if kind == .activity { body["kind"] = kind.rawValue }
         let (status, data) = try await transport.post(url, json: body)
         switch status {
         case 200:

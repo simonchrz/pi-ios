@@ -40,6 +40,12 @@ public final class PiClient {
     /// Push-Registrierung in PiKit, die App liest nur.
     public internal(set) var pushHandle: PushHandle?
 
+    /// Gateway-Handles für Live-Aktivitäten, je Session-ID
+    /// (`registerActivity`). Das Relay behält sie pro Session, bis die
+    /// Session endet; die App merkt sich sie, um bei einem frischen Token
+    /// neu zu registrieren.
+    var activityHandles: [String: PushHandle] = [:]
+
     public var isPaired: Bool { relayURL != nil }
     public var publicKeyText: String { key?.publicKeyText ?? "" }
     /// Der öffentliche Schlüssel dieses Geräts als Rohe Daten, wie er
@@ -380,6 +386,8 @@ public final class PiClient {
             if let l = launchers[id], l.ref.sessionID == e.session.sessionID {
                 launchers[id] = nil
             }
+            // Das Relay verwirft das Aktivitäts-Handle mit der Session.
+            activityHandles[id] = nil
         case .routed(let r):
             onRouted(r.session, r.payload)
         case .error(let e):
@@ -425,6 +433,10 @@ public final class PiClient {
             }
         case .pushChanged(let p):
             if let c = relayPending.removeValue(forKey: p.requestID) {
+                c.resume(.success(f))
+            }
+        case .activityChanged(let a):
+            if let c = relayPending.removeValue(forKey: a.requestID) {
                 c.resume(.success(f))
             }
         default:

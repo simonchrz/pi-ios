@@ -373,6 +373,43 @@ public nonisolated struct Pirc_V1alpha1_Frame: Sendable {
     set {body = .leaveRelay(newValue)}
   }
 
+  /// Client to relay: show this session's progress as an Apple Live
+  /// Activity, woken through the push gateway when its state changes; the
+  /// host sends the content (docs/design.md, section 12).
+  public var registerActivity: Pirc_V1alpha1_RegisterActivity {
+    get {
+      if case .registerActivity(let v)? = body {return v}
+      return Pirc_V1alpha1_RegisterActivity()
+    }
+    set {body = .registerActivity(newValue)}
+  }
+
+  public var unregisterActivity: Pirc_V1alpha1_UnregisterActivity {
+    get {
+      if case .unregisterActivity(let v)? = body {return v}
+      return Pirc_V1alpha1_UnregisterActivity()
+    }
+    set {body = .unregisterActivity(newValue)}
+  }
+
+  public var activityChanged: Pirc_V1alpha1_ActivityChanged {
+    get {
+      if case .activityChanged(let v)? = body {return v}
+      return Pirc_V1alpha1_ActivityChanged()
+    }
+    set {body = .activityChanged(newValue)}
+  }
+
+  /// Host to relay: a session's Live Activity content now, pushed on
+  /// without the relay reading it.
+  public var activityUpdate: Pirc_V1alpha1_ActivityUpdate {
+    get {
+      if case .activityUpdate(let v)? = body {return v}
+      return Pirc_V1alpha1_ActivityUpdate()
+    }
+    set {body = .activityUpdate(newValue)}
+  }
+
   /// Either direction. Any Error during login closes the connection;
   /// after login it stays open. A message that is not a binary, decodable
   /// Frame is answered with INVALID and closes the connection; one larger
@@ -436,6 +473,15 @@ public nonisolated struct Pirc_V1alpha1_Frame: Sendable {
     case registerReadKey(Pirc_V1alpha1_RegisterReadKey)
     /// Client to relay: taking its own key off the registry.
     case leaveRelay(Pirc_V1alpha1_LeaveRelay)
+    /// Client to relay: show this session's progress as an Apple Live
+    /// Activity, woken through the push gateway when its state changes; the
+    /// host sends the content (docs/design.md, section 12).
+    case registerActivity(Pirc_V1alpha1_RegisterActivity)
+    case unregisterActivity(Pirc_V1alpha1_UnregisterActivity)
+    case activityChanged(Pirc_V1alpha1_ActivityChanged)
+    /// Host to relay: a session's Live Activity content now, pushed on
+    /// without the relay reading it.
+    case activityUpdate(Pirc_V1alpha1_ActivityUpdate)
     /// Either direction. Any Error during login closes the connection;
     /// after login it stays open. A message that is not a binary, decodable
     /// Frame is answered with INVALID and closes the connection; one larger
@@ -1144,6 +1190,118 @@ public nonisolated struct Pirc_V1alpha1_PushChanged: Sendable {
   public init() {}
 }
 
+/// Client to relay: show this session's progress as an Apple Live Activity
+/// on the lock screen, pushed through the gateway when its state changes
+/// (docs/design.md, section 12). The handle is the gateway's for the
+/// activity's push token, opaque to the relay as RegisterPush's handle is.
+/// One handle per session, kept in memory for the session's life and never
+/// in the registry: it dies with the session, whose end the relay pushes as
+/// an end. The session must be live, and registering again replaces the
+/// handle, as the app does whenever it starts the activity or the system
+/// hands it a new token. Answered by ActivityChanged, or Error with the
+/// request_id: INVALID for an empty handle or one over 1 KiB,
+/// SESSION_NOT_FOUND when no such session is live. Only clients.
+public nonisolated struct Pirc_V1alpha1_RegisterActivity: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var requestID: String = String()
+
+  /// The session the Live Activity is for.
+  public var session: Pirc_V1alpha1_SessionRef {
+    get {_session ?? Pirc_V1alpha1_SessionRef()}
+    set {_session = newValue}
+  }
+  /// Returns true if `session` has been explicitly set.
+  public var hasSession: Bool {self._session != nil}
+  /// Clears the value of `session`. Subsequent reads from it will return its default value.
+  public mutating func clearSession() {self._session = nil}
+
+  /// The gateway's handle for the activity's push token.
+  public var handle: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _session: Pirc_V1alpha1_SessionRef? = nil
+}
+
+/// Client to relay: stop pushing this session's Live Activity, dropping its
+/// handle. Answered by ActivityChanged, also when none was registered. Only
+/// clients.
+public nonisolated struct Pirc_V1alpha1_UnregisterActivity: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var requestID: String = String()
+
+  public var session: Pirc_V1alpha1_SessionRef {
+    get {_session ?? Pirc_V1alpha1_SessionRef()}
+    set {_session = newValue}
+  }
+  /// Returns true if `session` has been explicitly set.
+  public var hasSession: Bool {self._session != nil}
+  /// Clears the value of `session`. Subsequent reads from it will return its default value.
+  public mutating func clearSession() {self._session = nil}
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _session: Pirc_V1alpha1_SessionRef? = nil
+}
+
+/// Relay to client: the activity registration is changed.
+public nonisolated struct Pirc_V1alpha1_ActivityChanged: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  public var requestID: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+}
+
+/// Host to relay: the Live Activity content of a session this connection
+/// owns now. The relay passes status and detail on to the gateway for
+/// whoever registered a handle for the session, without reading them: the
+/// schema — what status may be and how detail reads — belongs to the app
+/// and the extension, not the relay. A session with no handle registered is
+/// left alone. status is at most 64 bytes and detail at most 512, else
+/// INVALID.
+public nonisolated struct Pirc_V1alpha1_ActivityUpdate: Sendable {
+  // SwiftProtobuf.Message conformance is added in an extension below. See the
+  // `Message` and `Message+*Additions` files in the SwiftProtobuf library for
+  // methods supported on all messages.
+
+  /// The session, live on the connection that sends this.
+  public var session: Pirc_V1alpha1_SessionRef {
+    get {_session ?? Pirc_V1alpha1_SessionRef()}
+    set {_session = newValue}
+  }
+  /// Returns true if `session` has been explicitly set.
+  public var hasSession: Bool {self._session != nil}
+  /// Clears the value of `session`. Subsequent reads from it will return its default value.
+  public mutating func clearSession() {self._session = nil}
+
+  /// The activity's state, passed on as it is.
+  public var status: String = String()
+
+  /// A short line about it, passed on as it is; empty is fine.
+  public var detail: String = String()
+
+  public var unknownFields = SwiftProtobuf.UnknownStorage()
+
+  public init() {}
+
+  fileprivate var _session: Pirc_V1alpha1_SessionRef? = nil
+}
+
 /// Client to relay, under its own key: register public_key as its read-only
 /// key, which a phone woken by a push logs in with from the lock screen
 /// (docs/design.md, section 12, step 13). Logged in with it, a connection
@@ -1183,7 +1341,7 @@ nonisolated extension Pirc_V1alpha1_Role: SwiftProtobuf._ProtoNameProviding {
 
 nonisolated extension Pirc_V1alpha1_Frame: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
   public static let protoMessageName: String = _protobuf_package + ".Frame"
-  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}hello\0\u{1}challenge\0\u{1}auth\0\u{1}welcome\0\u{4}\u{6}session_announce\0\u{3}session_end\0\u{4}\u{9}subscribe_sessions\0\u{1}attach\0\u{1}detach\0\u{3}watch_pending_hosts\0\u{3}approve_host\0\u{3}reject_host\0\u{3}watch_keys\0\u{3}rename_key\0\u{3}remove_key\0\u{3}issue_token\0\u{3}session_list\0\u{3}session_updated\0\u{3}session_ended\0\u{3}pending_hosts\0\u{3}host_decided\0\u{1}keys\0\u{3}key_changed\0\u{3}token_issued\0\u{2}\u{3}routed\0\u{2}\u{a}error\0\u{4}\u{a}register_push\0\u{3}unregister_push\0\u{3}push_changed\0\u{3}register_read_key\0\u{3}leave_relay\0")
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}hello\0\u{1}challenge\0\u{1}auth\0\u{1}welcome\0\u{4}\u{6}session_announce\0\u{3}session_end\0\u{4}\u{9}subscribe_sessions\0\u{1}attach\0\u{1}detach\0\u{3}watch_pending_hosts\0\u{3}approve_host\0\u{3}reject_host\0\u{3}watch_keys\0\u{3}rename_key\0\u{3}remove_key\0\u{3}issue_token\0\u{3}session_list\0\u{3}session_updated\0\u{3}session_ended\0\u{3}pending_hosts\0\u{3}host_decided\0\u{1}keys\0\u{3}key_changed\0\u{3}token_issued\0\u{2}\u{3}routed\0\u{2}\u{a}error\0\u{4}\u{a}register_push\0\u{3}unregister_push\0\u{3}push_changed\0\u{3}register_read_key\0\u{3}leave_relay\0\u{3}register_activity\0\u{3}unregister_activity\0\u{3}activity_changed\0\u{3}activity_update\0")
 
   public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
     while let fieldNumber = try decoder.nextFieldNumber() {
@@ -1594,6 +1752,58 @@ nonisolated extension Pirc_V1alpha1_Frame: SwiftProtobuf.Message, SwiftProtobuf.
           self.body = .leaveRelay(v)
         }
       }()
+      case 65: try {
+        var v: Pirc_V1alpha1_RegisterActivity?
+        var hadOneofValue = false
+        if let current = self.body {
+          hadOneofValue = true
+          if case .registerActivity(let m) = current {v = m; self.body = nil}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.body = .registerActivity(v)
+        }
+      }()
+      case 66: try {
+        var v: Pirc_V1alpha1_UnregisterActivity?
+        var hadOneofValue = false
+        if let current = self.body {
+          hadOneofValue = true
+          if case .unregisterActivity(let m) = current {v = m; self.body = nil}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.body = .unregisterActivity(v)
+        }
+      }()
+      case 67: try {
+        var v: Pirc_V1alpha1_ActivityChanged?
+        var hadOneofValue = false
+        if let current = self.body {
+          hadOneofValue = true
+          if case .activityChanged(let m) = current {v = m; self.body = nil}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.body = .activityChanged(v)
+        }
+      }()
+      case 68: try {
+        var v: Pirc_V1alpha1_ActivityUpdate?
+        var hadOneofValue = false
+        if let current = self.body {
+          hadOneofValue = true
+          if case .activityUpdate(let m) = current {v = m; self.body = nil}
+        }
+        try decoder.decodeSingularMessageField(value: &v)
+        if let v = v {
+          if hadOneofValue {try decoder.handleConflictingOneOf()}
+          self.body = .activityUpdate(v)
+        }
+      }()
       default: break
       }
     }
@@ -1728,6 +1938,22 @@ nonisolated extension Pirc_V1alpha1_Frame: SwiftProtobuf.Message, SwiftProtobuf.
     case .leaveRelay?: try {
       guard case .leaveRelay(let v)? = self.body else { preconditionFailure() }
       try visitor.visitSingularMessageField(value: v, fieldNumber: 64)
+    }()
+    case .registerActivity?: try {
+      guard case .registerActivity(let v)? = self.body else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 65)
+    }()
+    case .unregisterActivity?: try {
+      guard case .unregisterActivity(let v)? = self.body else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 66)
+    }()
+    case .activityChanged?: try {
+      guard case .activityChanged(let v)? = self.body else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 67)
+    }()
+    case .activityUpdate?: try {
+      guard case .activityUpdate(let v)? = self.body else { preconditionFailure() }
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 68)
     }()
     case nil: break
     }
@@ -2901,6 +3127,163 @@ nonisolated extension Pirc_V1alpha1_PushChanged: SwiftProtobuf.Message, SwiftPro
 
   public static func ==(lhs: Pirc_V1alpha1_PushChanged, rhs: Pirc_V1alpha1_PushChanged) -> Bool {
     if lhs.requestID != rhs.requestID {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Pirc_V1alpha1_RegisterActivity: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".RegisterActivity"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}request_id\0\u{1}session\0\u{1}handle\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.requestID) }()
+      case 2: try { try decoder.decodeSingularMessageField(value: &self._session) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.handle) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if !self.requestID.isEmpty {
+      try visitor.visitSingularStringField(value: self.requestID, fieldNumber: 1)
+    }
+    try { if let v = self._session {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 2)
+    } }()
+    if !self.handle.isEmpty {
+      try visitor.visitSingularStringField(value: self.handle, fieldNumber: 3)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Pirc_V1alpha1_RegisterActivity, rhs: Pirc_V1alpha1_RegisterActivity) -> Bool {
+    if lhs.requestID != rhs.requestID {return false}
+    if lhs._session != rhs._session {return false}
+    if lhs.handle != rhs.handle {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Pirc_V1alpha1_UnregisterActivity: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".UnregisterActivity"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}request_id\0\u{1}session\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.requestID) }()
+      case 2: try { try decoder.decodeSingularMessageField(value: &self._session) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    if !self.requestID.isEmpty {
+      try visitor.visitSingularStringField(value: self.requestID, fieldNumber: 1)
+    }
+    try { if let v = self._session {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 2)
+    } }()
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Pirc_V1alpha1_UnregisterActivity, rhs: Pirc_V1alpha1_UnregisterActivity) -> Bool {
+    if lhs.requestID != rhs.requestID {return false}
+    if lhs._session != rhs._session {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Pirc_V1alpha1_ActivityChanged: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ActivityChanged"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{3}request_id\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularStringField(value: &self.requestID) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    if !self.requestID.isEmpty {
+      try visitor.visitSingularStringField(value: self.requestID, fieldNumber: 1)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Pirc_V1alpha1_ActivityChanged, rhs: Pirc_V1alpha1_ActivityChanged) -> Bool {
+    if lhs.requestID != rhs.requestID {return false}
+    if lhs.unknownFields != rhs.unknownFields {return false}
+    return true
+  }
+}
+
+nonisolated extension Pirc_V1alpha1_ActivityUpdate: SwiftProtobuf.Message, SwiftProtobuf._MessageImplementationBase, SwiftProtobuf._ProtoNameProviding {
+  public static let protoMessageName: String = _protobuf_package + ".ActivityUpdate"
+  public static let _protobuf_nameMap = SwiftProtobuf._NameMap(bytecode: "\0\u{1}session\0\u{1}status\0\u{1}detail\0")
+
+  public mutating func decodeMessage<D: SwiftProtobuf.Decoder>(decoder: inout D) throws {
+    while let fieldNumber = try decoder.nextFieldNumber() {
+      // The use of inline closures is to circumvent an issue where the compiler
+      // allocates stack space for every case branch when no optimizations are
+      // enabled. https://github.com/apple/swift-protobuf/issues/1034
+      switch fieldNumber {
+      case 1: try { try decoder.decodeSingularMessageField(value: &self._session) }()
+      case 2: try { try decoder.decodeSingularStringField(value: &self.status) }()
+      case 3: try { try decoder.decodeSingularStringField(value: &self.detail) }()
+      default: break
+      }
+    }
+  }
+
+  public func traverse<V: SwiftProtobuf.Visitor>(visitor: inout V) throws {
+    // The use of inline closures is to circumvent an issue where the compiler
+    // allocates stack space for every if/case branch local when no optimizations
+    // are enabled. https://github.com/apple/swift-protobuf/issues/1034 and
+    // https://github.com/apple/swift-protobuf/issues/1182
+    try { if let v = self._session {
+      try visitor.visitSingularMessageField(value: v, fieldNumber: 1)
+    } }()
+    if !self.status.isEmpty {
+      try visitor.visitSingularStringField(value: self.status, fieldNumber: 2)
+    }
+    if !self.detail.isEmpty {
+      try visitor.visitSingularStringField(value: self.detail, fieldNumber: 3)
+    }
+    try unknownFields.traverse(visitor: &visitor)
+  }
+
+  public static func ==(lhs: Pirc_V1alpha1_ActivityUpdate, rhs: Pirc_V1alpha1_ActivityUpdate) -> Bool {
+    if lhs._session != rhs._session {return false}
+    if lhs.status != rhs.status {return false}
+    if lhs.detail != rhs.detail {return false}
     if lhs.unknownFields != rhs.unknownFields {return false}
     return true
   }

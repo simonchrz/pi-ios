@@ -36,6 +36,36 @@ extension PiClient {
         pushHandle = nil
     }
 
+    /// Meldet das Gateway-Handle für die Live Activity einer Session beim
+    /// Relay an (`RegisterActivity`). Das Relay behält den Handle je Session
+    /// im Speicher und schickt Inhaltsänderungen der Session
+    /// (ActivityUpdate) dem Gateway; endet die Session, stößt das Relay das
+    /// Ende der Activity an. Erneutes Anmelden ersetzt den Handle — die App
+    /// tut das, wenn sie eine Activity startet oder das System ein frisches
+    /// Token liefert.
+    public func registerActivity(handle: PushHandle, for sessionID: String) async throws {
+        guard let s = sessions[sessionID] else {
+            throw PiError(code: .sessionGone, message: "Die Session gibt es nicht mehr.")
+        }
+        var m = Pirc_V1alpha1_RegisterActivity()
+        m.session = s.ref
+        m.handle = handle.value
+        _ = try await relayRequest(.registerActivity(m))
+        activityHandles[sessionID] = handle
+    }
+
+    /// Nimmt die Aktivitäts-Anmeldung einer Session zurück
+    /// (`UnregisterActivity`); das Relay schickt ihr dann keine Inhalte mehr.
+    /// Ist die Session schon weg, ist nichts zu tun: das Relay hat den Handle
+    /// mit ihr verworfen.
+    public func unregisterActivity(for sessionID: String) async throws {
+        activityHandles[sessionID] = nil
+        guard let s = sessions[sessionID] else { return }
+        var m = Pirc_V1alpha1_UnregisterActivity()
+        m.session = s.ref
+        _ = try await relayRequest(.unregisterActivity(m))
+    }
+
     /// Vollständige Push-Einschreibung: meldet das APNs-Token am Gateway an
     /// und gibt das Handle ans Relay weiter (`RegisterPush`).
     ///

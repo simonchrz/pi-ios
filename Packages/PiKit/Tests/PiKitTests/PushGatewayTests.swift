@@ -65,6 +65,21 @@ struct PushGatewayTests {
         #expect(transport.lastJSON?["token"] == "0abbff0123456789")
     }
 
+    @Test("Nur der Aktivitäts-Token bekommt kind=activity, der Geräte-Token bleibt ohne")
+    func tokenKind() async throws {
+        let transport = MockTransport(status: 200, body: Data(#"{"handle":"h"}"#.utf8))
+        let gateway = PushGateway(baseURL: URL(string: "https://push.example.com")!,
+                                  app: "de.simonchrz.pi-ios", version: "1", transport: transport)
+
+        _ = try await gateway.register(token: sampleToken, environment: "development")
+        // Kein kind ist der Gateway-Standard (Gerät); die Registrierung
+        // bleibt damit unverändert wie bisher.
+        #expect(transport.lastJSON?["kind"] == nil)
+
+        _ = try await gateway.register(token: sampleToken, environment: "development", kind: .activity)
+        #expect(transport.lastJSON?["kind"] == "activity")
+    }
+
     @Test("400 meldet die Ablehnung mit dem Gateway-Grund")
     func notAllowed() async {
         let transport = MockTransport(status: 400, body: Data(#"{"error":"app nicht erlaubt"}"#.utf8))
