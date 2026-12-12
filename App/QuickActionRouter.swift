@@ -55,14 +55,30 @@ final class QuickActionRouter {
     }
 }
 
-/// Nur dafür da, iOS den Scene-Delegate für Kurzbefehle zu nennen.
+/// Nur dafür da, iOS den Scene-Delegate für Kurzbefehle zu nennen — und
+/// damit iOS das APNs-Gerätetoken an uns zurückgibt.
 @MainActor
 final class AppDelegate: NSObject, UIApplicationDelegate {
+    /// Von PiApp gesetzt; bekommt das APNs-Gerätetoken (auf dem MainActor).
+    static var onDeviceToken: (@MainActor (Data) -> Void)?
+
     func application(_ application: UIApplication, configurationForConnecting connectingSceneSession: UISceneSession,
                      options: UIScene.ConnectionOptions) -> UISceneConfiguration {
         let configuration = UISceneConfiguration(name: nil, sessionRole: connectingSceneSession.role)
         configuration.delegateClass = QuickActionSceneDelegate.self
         return configuration
+    }
+
+    func application(_ application: UIApplication,
+                     didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        Self.onDeviceToken?(deviceToken)
+    }
+
+    func application(_ application: UIApplication,
+                     didFailToRegisterForRemoteNotificationsWithError error: any Error) {
+        // Ohne APNs-Registrierung gibt es keinen Push; die App läuft normal
+        // weiter — das Hintergrund-Fenster bleibt greifen (PushCoordinator
+        // bekommt kein Handle).
     }
 }
 

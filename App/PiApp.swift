@@ -17,6 +17,8 @@ struct PiApp: App {
     @State private var compactionTimes = CompactionTimes(defaults: .standard)
     /// Meldet Netzwechsel: zurück im WLAN sofort verbinden, ohne ruhen.
     @State private var network: NetworkMonitor
+    /// Bringt das APNs-Token zum Relay (PushCoordinator).
+    @State private var push: PushCoordinator
 
     init() {
         let client = PiClient(deviceLabel: UIDevice.current.name, historyCache: FileHistoryCache())
@@ -28,11 +30,15 @@ struct PiApp: App {
         router.install()
         let network = NetworkMonitor()
         network.start { path in client.networkChanged(path) }
+        let push = PushCoordinator(client: client)
+        // Das APNs-Token vom App-Delegate zum Koordinators geben.
+        AppDelegate.onDeviceToken = { push.noteToken($0) }
         _network = State(initialValue: network)
         _readMarks = State(initialValue: readMarks)
         _client = State(initialValue: client)
         _background = State(initialValue: background)
         _router = State(initialValue: router)
+        _push = State(initialValue: push)
     }
 
     var body: some Scene {
@@ -49,7 +55,11 @@ struct PiApp: App {
                     if client.state.isReady { compactionTimes.update(infos) }
                 }
                 .onChange(of: client.state.isReady) { _, ready in
-                    if !ready { compactionTimes.interrupted() }
+                    if ready {
+                        push.retryIfPossible()
+                    } else {
+                        compactionTimes.interrupted()
+                    }
                 }
                 // Entkoppelt führen die Kurzbefehle am App-Icon ins Leere.
                 .onChange(of: client.isPaired, initial: true) { _, paired in
@@ -72,9 +82,18 @@ struct PiApp: App {
                 background.stop()
                 client.connect()
                 if client.isPaired { BackgroundKeeper.requestPermission() }
+                push.retryIfPossible()
             case .background:
                 drafts.save()
-                background.start(client)
+                if client.pushHandle != nil {
+                    // Push steht: iOS soll die Verbindung nicht offen halten;
+                    // APNs weckt die App, wenn das Relay etwas zu melden hat.
+                    background.stop()
+                    client.disconnect()
+                } else {
+                    // Kein Push (Gateway nicht eingerichtet): das alte Fenster bleibt.
+                    background.start(client)
+                }
             default: break
             }
         }
@@ -154,9 +173,14 @@ final class BackgroundKeeper {
     }
 
     /// Fragt einmal nach der Erlaubnis für Mitteilungen; danach fragt iOS
-    /// nicht mehr, der Aufruf ist dann folgenlos.
+    /// nicht mehr, der Aufruf ist dann folgenlos. Nach erteilter Erlaubnis
+    /// wird für APNs registriert — das Token kommt danach in den App-Delegate
+    /// (AppDelegate.onDeviceToken → PushCoordinator).
     static func requestPermission() {
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
+            guard granted else { return }
+            DispatchQueue.main.async { UIApplication.shared.registerForRemoteNotifications() }
+        }
     }
 
     /// `badge`: die Zahl ungelesener Sessions fürs App-Icon.
@@ -171,6 +195,74 @@ final class BackgroundKeeper {
         if alert.replyable { content.categoryIdentifier = NotificationRouter.replyCategory }
         let request = UNNotificationRequest(identifier: alert.identifier, content: content, trigger: nil)
         UNUserNotificationCenter.current().add(request) { _ in }
+    }
+}
+
+/// Bringt das APNs-Token zum Relay: Sobald ein Token da und die Verbindung
+/// bereit ist, meldet er ihn am Gateway an und gibt das Handle ans Relay
+/// (`RegisterPush`). Bei Fehler oder wenn die Verbindung wiederkommt,
+/// versucht er erneut.
+///
+/// Wirkt erst, wenn am Relay ein Push-Gateway eingerichtet und erreichbar ist
+/// (`-push-gateway`); bis dahin bleibt `pushHandle` nil und das App-Verhalten
+/// (einschließlich des Hintergrund-Fensters) ändert sich nicht.
+@MainActor
+final class PushCoordinator {
+    private let client: PiClient
+    /// Token, das noch nicht erfolgreich gemeldet ist.
+    private var pendingToken: Data?
+    /// Zuletzt erfolgreich gemeldetes Token; Gleiches wird nicht wiederholt.
+    private var enrolledToken: Data?
+
+    init(client: PiClient) {
+        self.client = client
+    }
+
+    /// Neues APNs-Token (aus `didRegisterForRemoteNotificationsWithDeviceToken`).
+    func noteToken(_ token: Data) {
+        pendingToken = token
+        tryEnroll()
+    }
+
+    /// Wenn die App in den Vordergrund kommt oder die Verbindung bereit wird.
+    func retryIfPossible() {
+        tryEnroll()
+    }
+
+    private func tryEnroll() {
+        guard let token = pendingToken,
+              client.state.isReady,
+              client.pushHandle == nil,
+              enrolledToken != token,
+              let gatewayURL = client.pushGatewayURL else { return }
+        let gateway = PushGateway(baseURL: gatewayURL, app: Self.bundleID, version: Self.appVersion)
+        enrolledToken = token
+        pendingToken = nil
+        Task { @MainActor in
+            do {
+                try await self.client.enablePush(apnsToken: token,
+                                                 environment: Self.environment,
+                                                 gateway: gateway)
+            } catch {
+                // Gateway nicht erreichbar oder ablehnend: mit demselben
+                // Token erneut versuchen dürfen.
+                self.enrolledToken = nil
+                self.pendingToken = token
+            }
+        }
+    }
+
+    static var bundleID: String { Bundle.main.bundleIdentifier ?? "" }
+    static var appVersion: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0"
+    }
+    /// Development-Build → APNs-Sandbox, sonst Produktion.
+    static var environment: String {
+        #if DEBUG
+        "development"
+        #else
+        "production"
+        #endif
     }
 }
 
