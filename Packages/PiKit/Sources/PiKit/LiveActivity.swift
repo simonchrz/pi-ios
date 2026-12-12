@@ -44,6 +44,17 @@ public struct PiActivityContentState: Codable, Hashable, Sendable {
 
     /// Der Status als bekannter Fall; nil für einen unbekannten Schreibwert.
     public var state: PiActivityStatus? { PiActivityStatus(rawValue: status) }
+
+    private enum CodingKeys: String, CodingKey { case status, detail }
+
+    /// Nachsichtig: Fehlt ein Feld im Push (ein älteres Relay schickte zum
+    /// Ende `{}`), gilt „running“ bzw. leer, statt dass das System den Push
+    /// verwirft, weil er sich nicht dekodieren lässt.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        status = try c.decodeIfPresent(String.self, forKey: .status) ?? PiActivityStatus.running.rawValue
+        detail = try c.decodeIfPresent(String.self, forKey: .detail) ?? ""
+    }
 }
 
 #if canImport(ActivityKit)
@@ -124,10 +135,24 @@ public enum ActivityPolicy {
     /// weg ist — nicht, wenn pi aufhört zu arbeiten: Zwischen den Turns
     /// zeigt die Activity den letzten geschobenen Stand (finished,
     /// failed, question kommt per Push vom Host).
-    public static func plan(infos: [SessionInfo], active: Set<String>) -> ActivityPlan {
+    ///
+    /// `dismissed` sind Sessions, deren Activity der Nutzer im laufenden
+    /// Turn weggewischt hat: sie bekommen erst im nächsten Turn wieder eine
+    /// (siehe `stillDismissed`).
+    public static func plan(infos: [SessionInfo], active: Set<String>,
+                            dismissed: Set<String> = []) -> ActivityPlan {
         let present = Set(infos.map(\.id))
-        let start = infos.filter { $0.working && !active.contains($0.id) }.map(\.id).sorted()
+        let start = infos.filter { $0.working && !active.contains($0.id) && !dismissed.contains($0.id) }
+            .map(\.id).sorted()
         let end = active.subtracting(present).sorted()
         return ActivityPlan(start: start, end: end)
+    }
+
+    /// Welche weggewischten Sessions weiter ruhen: nur die, die noch
+    /// arbeiten. Ist der Turn vorbei (oder die Session weg), darf der
+    /// nächste Turn wieder eine Activity starten.
+    public static func stillDismissed(_ dismissed: Set<String>, infos: [SessionInfo]) -> Set<String> {
+        let working = Set(infos.filter(\.working).map(\.id))
+        return dismissed.intersection(working)
     }
 }

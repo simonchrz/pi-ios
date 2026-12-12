@@ -50,4 +50,12 @@ struct LiveActivityTests {
         #expect(c.label == PiActivityStatus.running.label)
         #expect(c.symbol == PiActivityStatus.running.symbol)
     }
+
+    @Test("Ein Push ohne Felder (altes Relay: {} zum Ende) lässt sich dekodieren")
+    func decodesEmptyState() throws {
+        let c = try JSONDecoder().decode(PiActivityContentState.self, from: Data("{}".utf8))
+        #expect(c == PiActivityContentState(status: .running, detail: ""))
+        let d = try JSONDecoder().decode(PiActivityContentState.self, from: Data(#"{"status":"failed"}"#.utf8))
+        #expect(d == PiActivityContentState(status: .failed, detail: ""))
+    }
 }

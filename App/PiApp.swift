@@ -65,6 +65,7 @@ struct PiApp: App {
                         push.retryIfPossible()
                         activities.retryIfPossible()
                     } else {
+                        activities.connectionLost()
                         compactionTimes.interrupted()
                     }
                 }

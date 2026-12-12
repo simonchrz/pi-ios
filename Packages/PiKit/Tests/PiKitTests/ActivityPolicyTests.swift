@@ -60,4 +60,18 @@ import Testing
     func empty() {
         #expect(ActivityPolicy.plan(infos: [], active: []) == ActivityPlan())
     }
+
+    @Test("Weggewischt: im selben Turn keine neue, im nächsten wieder")
+    func dismissedWaitsForNextTurn() {
+        let working = info("a", working: true)
+        let plan = ActivityPolicy.plan(infos: [working], active: [], dismissed: [working.id])
+        #expect(plan.start.isEmpty)
+        // Solange sie arbeitet, bleibt sie weggewischt.
+        #expect(ActivityPolicy.stillDismissed([working.id], infos: [working]) == [working.id])
+        // Turn vorbei: frei für den nächsten.
+        let idle = info("a", working: false)
+        #expect(ActivityPolicy.stillDismissed([working.id], infos: [idle]).isEmpty)
+        // Session weg: ebenso.
+        #expect(ActivityPolicy.stillDismissed([working.id], infos: []).isEmpty)
+    }
 }
