@@ -477,58 +477,101 @@ struct ImageStrip: View {
     let images: [ChatImage]
     /// Das angetippte Bild, groß in der Vorschau.
     @State private var zoomed: ZoomImage?
+    /// Verkleinerte Bilder in derselben Reihenfolge wie `images` (siehe
+    /// `ChatImageCache`); nil, solange eines noch lädt oder nicht kam.
+    @State private var thumbs: [UIImage?] = []
+    /// Ob das Laden durchgelaufen ist: nil davor heißt „läuft“, danach
+    /// „nicht übertragen“.
+    @State private var loaded = false
 
     var body: some View {
         Group {
             if !images.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack {
-                        ForEach(Array(images.enumerated()), id: \.offset) { _, image in
-                            if let ui = UIImage(data: image.data) {
-                                Image(uiImage: ui)
-                                    .resizable()
-                                    .scaledToFit()
-                                    .frame(maxHeight: 220)
-                                    .clipShape(.rect(cornerRadius: 8))
-                                    .onTapGesture { zoomed = ZoomImage(image: ui) }
-                                    .accessibilityAddTraits(.isButton)
-                            } else {
-                                Label("Bild nicht übertragen", systemImage: "photo")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
+                        ForEach(Array(images.enumerated()), id: \.offset) { offset, image in
+                            cell(offset, image)
                         }
                     }
                 }
             }
         }
+        // Verkleinern kostet ~130 ms pro Bild und gehört nicht auf den Main
+        // Thread; der Cache hält das Ergebnis für Rückkehr und Neubau.
+        .task(id: images) { await load() }
         .fullScreenCover(item: $zoomed) { preview in
-            ImagePreview(image: preview.image)
+            ImagePreview(chat: preview.chat)
         }
+    }
+
+    @ViewBuilder
+    private func cell(_ offset: Int, _ image: ChatImage) -> some View {
+        if thumbs.indices.contains(offset), let ui = thumbs[offset] {
+            Image(uiImage: ui)
+                .resizable()
+                .scaledToFit()
+                .frame(maxHeight: 220)
+                .clipShape(.rect(cornerRadius: 8))
+                .onTapGesture { zoomed = ZoomImage(chat: image) }
+                .accessibilityAddTraits(.isButton)
+        } else if loaded {
+            Label("Bild nicht übertragen", systemImage: "photo")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        } else {
+            Rectangle()
+                .fill(.quaternary)
+                .frame(width: 220, height: 220)
+                .clipShape(.rect(cornerRadius: 8))
+                .accessibilityLabel("Bild wird geladen")
+        }
+    }
+
+    private func load() async {
+        let images = self.images
+        loaded = false
+        thumbs = Array(repeating: nil, count: images.count)
+        var out: [UIImage?] = Array(repeating: nil, count: images.count)
+        await withTaskGroup(of: (Int, UIImage?).self) { group in
+            for (offset, image) in images.enumerated() {
+                group.addTask { (offset, await ChatImageCache.thumbnail(image.data)) }
+            }
+            for await (offset, ui) in group { out[offset] = ui }
+        }
+        thumbs = out
+        loaded = true
     }
 }
 
 /// Ein angetipptes Bild, einmalig antippbar.
 private struct ZoomImage: Identifiable {
-    let image: UIImage
-    let id = UUID()
+    let chat: ChatImage
+    var id: ChatImage { chat }
 }
 
-/// Ein angetipptes Bild groß; Antippen schließt wieder.
+/// Ein angetipptes Bild groß; Antippen schließt wieder. Die große Variante
+/// kommt aus dem Cache (siehe `ChatImageCache.large`), bis sie da ist, steht
+/// ein Ladezeiger.
 struct ImagePreview: View {
-    let image: UIImage
+    let chat: ChatImage
+    @State private var image: UIImage?
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            Image(uiImage: image)
-                .resizable()
-                .scaledToFit()
-                .padding()
+            if let image {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFit()
+                    .padding()
+            } else {
+                ProgressView()
+            }
         }
         .contentShape(.rect)
         .onTapGesture { dismiss() }
+        .task { image = await ChatImageCache.large(chat.data) }
     }
 }
 
