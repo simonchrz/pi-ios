@@ -40,6 +40,13 @@ public enum ComposerLogic {
         size >= 0 && existing.reduce(size, +) <= maxFileBytes
     }
 
+    /// Meldung, wenn eine Datei zusammen mit den anderen über das Gesamtlimit
+    /// wächst.
+    public static func tooLargeMessage(name: String) -> String {
+        let limit = ByteCountFormatter.string(fromByteCount: Int64(maxFileBytes), countStyle: .file)
+        return "„\(name)“ ist zu groß: Dateien dürfen zusammen höchstens \(limit) haben."
+    }
+
     /// Was aus einem Text aus der Zwischenablage wird.
     public enum Pasted: Equatable {
         /// Lang: als Chip zeigen.

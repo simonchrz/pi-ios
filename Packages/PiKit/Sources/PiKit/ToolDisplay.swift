@@ -47,6 +47,50 @@ public enum ToolDisplay: Equatable, Sendable {
             .replacingOccurrences(of: "\r", with: "\n")
             .replacingOccurrences(of: "\n", with: " ⏎ ")
     }
+
+    /// Argumente als lesbares JSON (sortiert, eingerückt); was sich nicht
+    /// parsen lässt, bleibt unverändert.
+    public static func prettyJSON(_ json: String) -> String {
+        guard let data = json.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: data),
+              let out = try? JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]),
+              let text = String(data: out, encoding: .utf8)
+        else { return json }
+        return text
+    }
+
+    /// Lange Ausgaben kürzen, damit die Liste flüssig bleibt.
+    public static func clipLines(_ text: String, maxLines: Int = 200) -> String {
+        let all = text.split(separator: "\n", omittingEmptySubsequences: false)
+        guard all.count > maxLines else { return text }
+        return all.prefix(maxLines).joined(separator: "\n") + "\n… \(all.count - maxLines) weitere Zeilen"
+    }
+}
+
+/// Die Kopfzeile einer Tool-Gruppe („12 Befehle ausgeführt, 2 fehlgeschlagen“).
+public struct ToolGroupSummary: Equatable, Sendable {
+    public let toolCount: Int
+    public let failedCount: Int
+    /// Läuft mindestens ein Aufruf noch (kein Ergebnis).
+    public let working: Bool
+
+    public init(of items: [ChatItem]) {
+        var tools = 0
+        var failed = 0
+        var working = false
+        for item in items {
+            guard case .tool(_, _, _, let outcome) = item.content else { continue }
+            tools += 1
+            if let outcome {
+                if outcome.isError || (outcome.exitCode ?? 0) != 0 { failed += 1 }
+            } else {
+                working = true
+            }
+        }
+        toolCount = tools
+        failedCount = failed
+        self.working = working
+    }
 }
 
 /// Zustand eines Fragebogens im Verlauf.

@@ -47,9 +47,6 @@ struct ChatItemView: View, Equatable {
 }
 
 struct UserBubble: View {
-    /// Ab dieser Länge wird die Nachricht im Verlauf zugeklappt gezeigt.
-    static let collapseLength = 500
-
     let text: String
     let images: [ChatImage]
     let attachments: [ChatAttachment]
@@ -67,18 +64,9 @@ struct UserBubble: View {
     }
     private var expanded: Bool { expandedBinding.wrappedValue }
 
-    /// Die ersten Zeilen, die im zugeklappten Zustand sichtbar bleiben.
-    private static let previewLines = 4
+    private var collapseable: Bool { MessageCollapse.isCollapseable(text) }
 
-    private var collapseable: Bool { text.count > Self.collapseLength }
-
-    private var shownText: String {
-        guard collapseable, !expanded else { return text }
-        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).prefix(Self.previewLines)
-        var out = lines.joined(separator: "\n")
-        if out.count < text.count { out += "\n…" }
-        return out
-    }
+    private var shownText: String { MessageCollapse.shown(text, expanded: expanded) }
 
     var body: some View {
         HStack {
@@ -252,24 +240,9 @@ struct ToolGroupView: View {
         expansionBinding(store: store, key: expansionKey, local: $localExpanded)
     }
 
-    private var toolCount: Int {
-        items.reduce(0) { sum, item in
-            if case .tool = item.content { sum + 1 } else { sum }
-        }
-    }
+    private var summary: ToolGroupSummary { ToolGroupSummary(of: items) }
 
-    private var failedCount: Int {
-        items.reduce(0) { sum, item in
-            guard case .tool(_, _, _, let outcome) = item.content, let outcome else { return sum }
-            return sum + ((outcome.isError || (outcome.exitCode ?? 0) != 0) ? 1 : 0)
-        }
-    }
-
-    private var working: Bool {
-        items.contains {
-            if case .tool(_, _, _, let outcome) = $0.content { return outcome == nil } else { return false }
-        }
-    }
+    private var working: Bool { summary.working }
 
     var body: some View {
         DisclosureGroup(isExpanded: expanded) {
@@ -283,7 +256,7 @@ struct ToolGroupView: View {
             HStack(spacing: 8) {
                 if working {
                     ProgressView().controlSize(.mini)
-                } else if failedCount > 0 {
+                } else if summary.failedCount > 0 {
                     Image(systemName: "xmark.circle.fill")
                         .foregroundStyle(.red)
                         .font(.footnote)
@@ -293,10 +266,10 @@ struct ToolGroupView: View {
                         .font(.footnote)
                 }
                 Text(working ? "Arbeitet…"
-                             : "\(toolCount) \(toolCount == 1 ? "Befehl ausgeführt" : "Befehle ausgeführt")")
+                             : "\(summary.toolCount) \(summary.toolCount == 1 ? "Befehl ausgeführt" : "Befehle ausgeführt")")
                     .font(.footnote.bold())
-                if failedCount > 0 {
-                    Text("\(failedCount) fehlgeschlagen")
+                if summary.failedCount > 0 {
+                    Text("\(summary.failedCount) fehlgeschlagen")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -342,17 +315,17 @@ struct ToolView: View {
         DisclosureGroup(isExpanded: expanded) {
             VStack(alignment: .leading, spacing: 8) {
                 if !arguments.isEmpty, arguments != "{}" {
-                    CodeBlock(language: "Argumente", code: Self.pretty(arguments))
+                    CodeBlock(language: "Argumente", code: ToolDisplay.prettyJSON(arguments))
                 }
                 if let outcome {
                     if !outcome.diff.isEmpty {
                         DiffView(diff: outcome.diff)
                     } else if !outcome.text.isEmpty {
-                        CodeBlock(language: outcome.isError ? "Fehler" : "Ergebnis", code: Self.clip(outcome.text))
+                        CodeBlock(language: outcome.isError ? "Fehler" : "Ergebnis", code: ToolDisplay.clipLines(outcome.text))
                     }
                     ImageStrip(images: outcome.images)
                 } else if let progress, !progress.isEmpty {
-                    CodeBlock(language: "Ausgabe bisher", code: Self.clip(progress))
+                    CodeBlock(language: "Ausgabe bisher", code: ToolDisplay.clipLines(progress))
                 }
             }
         } label: {
@@ -407,22 +380,6 @@ struct ToolView: View {
         }
     }
 
-    static func pretty(_ json: String) -> String {
-        guard let data = json.data(using: .utf8),
-              let obj = try? JSONSerialization.jsonObject(with: data),
-              let out = try? JSONSerialization.data(withJSONObject: obj, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]),
-              let text = String(data: out, encoding: .utf8)
-        else { return json }
-        return text
-    }
-
-    /// Lange Ausgaben kürzen, damit die Liste flüssig bleibt.
-    static func clip(_ text: String, lines: Int = 200) -> String {
-        let all = text.split(separator: "\n", omittingEmptySubsequences: false)
-        guard all.count > lines else { return text }
-        return all.prefix(lines).joined(separator: "\n") + "\n… \(all.count - lines) weitere Zeilen"
-    }
-
     /// Dauer kurz: „1.2s“, „42s“, „54m 2s“, „1h 3m“ (`DurationText`).
     static func took(_ ms: UInt32) -> String {
         DurationText.short(ms: ms)
@@ -435,12 +392,12 @@ struct DiffView: View {
     var body: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                    Text(line.isEmpty ? " " : line)
+                ForEach(Array(DiffLines.lines(of: diff).enumerated()), id: \.offset) { _, line in
+                    Text(line.text.isEmpty ? " " : line.text)
                         .font(.caption.monospaced())
-                        .foregroundStyle(color(line))
+                        .foregroundStyle(line.kind == .hunk ? .secondary : .primary)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(background(line))
+                        .background(background(line.kind))
                 }
             }
             .fixedSize(horizontal: true, vertical: false)
@@ -449,20 +406,12 @@ struct DiffView: View {
         .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 8))
     }
 
-    private var lines: [String] {
-        diff.split(separator: "\n", omittingEmptySubsequences: false)
-            .map(String.init)
-            .filter { !$0.hasPrefix("---") && !$0.hasPrefix("+++") && !$0.hasPrefix("Index:") && !$0.hasPrefix("diff ") }
-    }
-
-    private func color(_ line: String) -> Color {
-        line.hasPrefix("@@") ? .secondary : .primary
-    }
-
-    private func background(_ line: String) -> Color {
-        if line.hasPrefix("+") { return .green.opacity(0.18) }
-        if line.hasPrefix("-") { return .red.opacity(0.18) }
-        return .clear
+    private func background(_ kind: DiffLines.Kind) -> Color {
+        switch kind {
+        case .added: .green.opacity(0.18)
+        case .removed: .red.opacity(0.18)
+        default: .clear
+        }
     }
 }
 

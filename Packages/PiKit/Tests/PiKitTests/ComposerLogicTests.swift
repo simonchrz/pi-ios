@@ -120,4 +120,10 @@ struct ComposerLogicTests {
         let ext = SlashCommand(name: "review", description: "", origin: .extension)
         #expect(decide("/review jetzt", remote: [ext]) == .prompt("/review jetzt"))
     }
+
+    @Test func tooLargeMessageNenntDateiUndLimit() {
+        let message = ComposerLogic.tooLargeMessage(name: "film.mov")
+        #expect(message.contains("film.mov"))
+        #expect(message.contains("zu groß"))
+    }
 }

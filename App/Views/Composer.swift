@@ -411,24 +411,19 @@ struct Composer: View {
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         // Erst die Größe, dann lesen: eine riesige Datei gar nicht erst laden.
         if let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, !draft.fileFits(size: size) {
-            onError(Self.tooLargeMessage(url.lastPathComponent))
+            onError(ComposerLogic.tooLargeMessage(name: url.lastPathComponent))
             return
         }
         do {
             let data = try Data(contentsOf: url)
             let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
             guard draft.addFile(.init(name: url.lastPathComponent, mimeType: mime, data: data)) else {
-                onError(Self.tooLargeMessage(url.lastPathComponent))
+                onError(ComposerLogic.tooLargeMessage(name: url.lastPathComponent))
                 return
             }
         } catch {
             onError("Die Datei ließ sich nicht lesen.")
         }
-    }
-
-    private static func tooLargeMessage(_ name: String) -> String {
-        let limit = ByteCountFormatter.string(fromByteCount: Int64(ComposerLogic.maxFileBytes), countStyle: .file)
-        return "„\(name)“ ist zu groß: Dateien dürfen zusammen höchstens \(limit) haben."
     }
 
     /// Schreibt Text ins Feld, ohne dass er als Einfügen in den Chip wandert.

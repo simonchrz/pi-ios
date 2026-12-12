@@ -229,3 +229,46 @@ import Testing
         #expect(DurationText.span(of: [Self.tool(at: 0, ms: 0), Self.tool(at: 1e9, ms: 0)]) == .max)
     }
 }
+
+/// Tool-Ausgabe im Verlauf: Argumente lesbar machen, lange Ausgaben kürzen,
+/// die Kopfzeile einer Tool-Gruppe zählt.
+@Suite struct ToolOutputTests {
+    @Test func prettyJSONSortiertUndEinerueckt() {
+        let pretty = ToolDisplay.prettyJSON("{\"b\":1,\"a\":[2,{\"d\":true}]}")
+        #expect(pretty.contains("\n"))
+        #expect(pretty.range(of: "\"a\"")!.lowerBound < pretty.range(of: "\"b\"")!.lowerBound)
+    }
+
+    @Test func kaputtesJSONBleibtWieEsIst() {
+        #expect(ToolDisplay.prettyJSON("{kaputt") == "{kaputt")
+    }
+
+    @Test func kurzeAusgabeBleibtGanz() {
+        #expect(ToolDisplay.clipLines("a\nb") == "a\nb")
+    }
+
+    @Test func langeAusgabeWirdGekuerzt() {
+        let text = (1..<250).map { "Zeile \($0)" }.joined(separator: "\n")
+        let clipped = ToolDisplay.clipLines(text)
+        #expect(clipped.hasSuffix("\n… 49 weitere Zeilen"))
+        #expect(clipped.split(separator: "\n").count == 201)
+    }
+
+    private static func tool(_ outcome: ToolOutcome?) -> ChatItem {
+        ChatItem(id: UUID().uuidString, content: .tool(name: "bash", arguments: "{}", progress: nil, outcome: outcome))
+    }
+
+    @Test func gruppenKopfzeileZaehlt() {
+        let items = [Self.tool(nil),
+                     Self.tool(ToolOutcome(text: "", isError: false, durationMs: 5)),
+                     Self.tool(ToolOutcome(text: "", isError: true, durationMs: 5)),
+                     Self.tool(ToolOutcome(text: "", isError: false, durationMs: 5, exitCode: 1)),
+                     ChatItem(id: "x", content: .user(text: "hi", images: [], attachments: [], requestID: nil))]
+        let summary = ToolGroupSummary(of: items)
+        #expect(summary.toolCount == 4)
+        #expect(summary.failedCount == 2)
+        #expect(summary.working)
+        #expect(!ToolGroupSummary(of: [Self.tool(ToolOutcome(text: "", isError: false, durationMs: 1))]).working)
+        #expect(ToolGroupSummary(of: []).toolCount == 0)
+    }
+}
