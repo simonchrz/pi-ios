@@ -44,6 +44,24 @@ struct LiveActivityTests {
         #expect(Set(all).count == all.count)
     }
 
+    @Test("Jeder Zustand hat ein kurzes Wort für die Compact-Insel")
+    func compactPresentation() {
+        #expect(PiActivityStatus.running.compactLabel == "läuft")
+        #expect(PiActivityStatus.finished.compactLabel == "fertig")
+        #expect(PiActivityStatus.failed.compactLabel == "Fehler")
+        #expect(PiActivityStatus.question.compactLabel == "frage")
+        // Kurz genug für die schmale Compact-Anzeige neben dem Symbol.
+        for s in [PiActivityStatus.running, .finished, .failed, .question] {
+            #expect(s.compactLabel.count <= 7)
+        }
+    }
+
+    @Test("Ein unbekannter Schreibwert sieht in der Compact-Insel aus wie „läuft“")
+    func unknownCompactLooksLikeRunning() {
+        let c = PiActivityContentState(status: "irgenwas-neues")
+        #expect(c.compactLabel == PiActivityStatus.running.compactLabel)
+    }
+
     @Test("Ein unbekannter Schreibwert sieht aus wie „pi arbeitet“")
     func unknownLooksLikeRunning() {
         let c = PiActivityContentState(status: "irgenwas-neues")

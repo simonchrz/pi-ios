@@ -101,6 +101,17 @@ extension PiActivityStatus {
         case .question: "questionmark.circle.fill"
         }
     }
+
+    /// Ein sehr kurzes Wort für die Compact-Anzeige der Dynamic Island,
+    /// wo neben dem Symbol nur Platz für ein paar Buchstaben ist.
+    public var compactLabel: String {
+        switch self {
+        case .running: "läuft"
+        case .finished: "fertig"
+        case .failed: "Fehler"
+        case .question: "frage"
+        }
+    }
 }
 
 extension PiActivityContentState {
@@ -109,6 +120,8 @@ extension PiActivityContentState {
     public var label: String { state?.label ?? PiActivityStatus.running.label }
     /// Das SF-Symbol für den Inhalt, wie `label` für Unbekanntes.
     public var symbol: String { state?.symbol ?? PiActivityStatus.running.symbol }
+    /// Das kurze Wort für die Compact-Insel, wie `label` für Unbekanntes.
+    public var compactLabel: String { state?.compactLabel ?? PiActivityStatus.running.compactLabel }
 }
 
 // MARK: - Lebensdauer-Regeln

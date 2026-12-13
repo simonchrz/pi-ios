@@ -32,7 +32,10 @@ struct PiActivityWidget: Widget {
             } compactLeading: {
                 PiActivityGlyph(state: context.state)
             } compactTrailing: {
-                EmptyView()
+                Text(context.state.compactLabel)
+                    .font(.caption2)
+                    .foregroundStyle(.tint)
+                    .lineLimit(1)
             } minimal: {
                 PiActivityGlyph(state: context.state)
             }
