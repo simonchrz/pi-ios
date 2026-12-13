@@ -57,6 +57,10 @@ targets:
     info:
       path: App/Info.plist
       properties:
+        # Live-Activities (efa90d5): muss hier stehen, sonst schreibt
+        # xcodegen beim `make` die Info.plist neu und der Key fehlt —
+        # und Live-Activities sind stumm kaputt.
+        NSSupportsLiveActivities: true
         # ws:// ohne TLS ins Heimnetz erlauben (Relay läuft plaintext im LAN).
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
