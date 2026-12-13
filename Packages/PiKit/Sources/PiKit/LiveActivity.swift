@@ -1,5 +1,7 @@
 import Foundation
-#if canImport(ActivityKit)
+// ActivityKit gibt es nur auf iOS; auf macOS (swift test, CI) bleibt nur
+// der Inhaltszustand, die Attribute fallen weg.
+#if canImport(ActivityKit) && os(iOS)
 import ActivityKit
 #endif
 
@@ -57,12 +59,12 @@ public struct PiActivityContentState: Codable, Hashable, Sendable {
     }
 }
 
-#if canImport(ActivityKit)
+#if canImport(ActivityKit) && os(iOS)
 /// Die Attribute einer Live Activity: was fest ist, solange die Activity
 /// lebt (hier der Name der Session); der Inhaltszustand kommt per Push vom
 /// Gateway. Geteilt zwischen der App, die die Activity startet, und der
 /// Widget-Extension, die sie zeichnet.
-@available(iOS 18.0, macOS 27.3, *)
+@available(iOS 18.0, *)
 public struct PiActivityAttributes: ActivityAttributes {
     public typealias ContentState = PiActivityContentState
     /// Der Name der Session, über dem Status zu zeigen.
