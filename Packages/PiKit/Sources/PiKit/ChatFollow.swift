@@ -214,7 +214,13 @@ public struct ChatFollow: Equatable, Sendable {
     /// der Anker am Ende die Ansicht an das geschätzte Ende setzt. Dort baut
     /// sie nichts, bis die Schätzung nach vielen Sekunden wieder stimmt.
     /// Ein Sprung zu einer bestimmten Zeile zwingt sie, diese zu bauen.
-    public static func isBlank(builtRows: Int, itemCount: Int) -> Bool {
-        builtRows <= 0 && itemCount > 0
+    ///
+    /// `rowInView`: ob gerade eine Zeile im Bild gemessen wurde. Dann ist
+    /// der Verlauf nicht weiß, auch wenn die Zählung 0 sagt: Nach dem
+    /// Wiederöffnen in der NavigationSplitView meldet SwiftUI die Zeilen
+    /// gleich nach dem Erscheinen als verschwunden, ohne neues `onAppear`,
+    /// und die Zählung bleibt 0, obwohl Zeilen zu sehen sind (13.12.).
+    public static func isBlank(builtRows: Int, itemCount: Int, rowInView: Bool = false) -> Bool {
+        builtRows <= 0 && itemCount > 0 && !rowInView
     }
 }

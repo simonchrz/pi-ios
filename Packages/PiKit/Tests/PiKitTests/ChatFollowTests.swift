@@ -142,6 +142,30 @@ import Testing
         #expect(step("x", top: 0, topRow: "b") == .gone)
     }
 
+    @Test func weiteSchritte() {
+        let order = ["a", "b", "c", "d", "e", "f"]
+        var stride = ReadingSpot.Stride()
+        #expect(stride.length == nil)
+        stride.stepped(from: 5000, to: 4600, viewHeight: 500)
+        #expect(stride.length == 2000)
+        // Weit weg: der lange Schritt.
+        #expect(ReadingSpot(rowID: "a", offset: 0).nextStep(visibleTop: 4600, viewHeight: 500, topRow: "e", span: nil,
+                                                             order: order, stride: stride.length) == .scroll(to: 2600))
+        stride.stepped(from: 4600, to: 2600, viewHeight: 500)
+        #expect(stride.length == 2000)
+        // Übersprungen, Richtung kehrt um: halb so weit, nie unter 400.
+        stride.stepped(from: 2600, to: 3600, viewHeight: 500)
+        #expect(stride.length == 1000)
+        stride.stepped(from: 3600, to: 3000, viewHeight: 500)
+        stride.stepped(from: 3000, to: 3500, viewHeight: 500)
+        stride.stepped(from: 3500, to: 3100, viewHeight: 500)
+        #expect(stride.length == 400)
+        // Im Bild: höchstens 80 % der Höhe, egal wie lang der Schritt war.
+        #expect(ReadingSpot(rowID: "d", offset: 50).nextStep(visibleTop: 700, viewHeight: 500, topRow: "a",
+                                                              span: .init(minY: 1000, maxY: 1088), order: order,
+                                                              stride: 2000) == .scroll(to: 1050))
+    }
+
     @Test func obersteZeile() {
         let spans: [String: ReadingSpot.Span] = [
             "a": .init(minY: 12, maxY: 100), "b": .init(minY: 112, maxY: 400), "c": .init(minY: 412, maxY: 500),
@@ -263,6 +287,9 @@ import Testing
         #expect(!ChatFollow.isBlank(builtRows: 1, itemCount: 289))
         #expect(!ChatFollow.isBlank(builtRows: 0, itemCount: 0))
         #expect(ChatFollow.isBlank(builtRows: -1, itemCount: 3))
+        // Zählung 0, aber Zeilen im Bild gemessen (Wiederöffnen): nicht weiß.
+        #expect(!ChatFollow.isBlank(builtRows: 0, itemCount: 289, rowInView: true))
+        #expect(ChatFollow.isBlank(builtRows: 0, itemCount: 289, rowInView: false))
         #expect(ChatFollow.blankRetries * ChatFollow.blankRetryMs >= 2000)
     }
 

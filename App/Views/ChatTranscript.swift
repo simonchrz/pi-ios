@@ -50,7 +50,7 @@ struct ChatTranscript<UserMenu: View>: View {
         ScrollViewReader { proxy in
             transcript(info)
                 .onChange(of: builtRows) { _, n in
-                    if ChatFollow.isBlank(builtRows: n, itemCount: session.chat.items.count) {
+                    if isBlank(builtRows: n) {
                         recoverFromBlank(proxy: proxy)
                     }
                 }
@@ -58,12 +58,12 @@ struct ChatTranscript<UserMenu: View>: View {
                 // der gebauten Zeilen ändert sich dann nicht mehr, also beim
                 // Zurückkommen und bei neuen Einträgen selbst nachsehen.
                 .onChange(of: scenePhase) { _, phase in
-                    if phase == .active, ChatFollow.isBlank(builtRows: builtRows, itemCount: session.chat.items.count) {
+                    if phase == .active, isBlank() {
                         recoverFromBlank(proxy: proxy)
                     }
                 }
                 .onChange(of: session.chat.items.count) { _, n in
-                    if ChatFollow.isBlank(builtRows: builtRows, itemCount: n) {
+                    if isBlank(itemCount: n) {
                         recoverFromBlank(proxy: proxy)
                     }
                 }
@@ -265,6 +265,14 @@ struct ChatTranscript<UserMenu: View>: View {
         .frame(maxWidth: .infinity)
     }
 
+    /// Ob der Verlauf weiß ist (`ChatFollow.isBlank`). Neben der Zählung der
+    /// gebauten Zeilen zählt, ob gerade eine Zeile im Bild gemessen wurde:
+    /// Nach dem Wiederöffnen stimmt die Zählung nicht (siehe dort).
+    private func isBlank(builtRows: Int? = nil, itemCount: Int? = nil) -> Bool {
+        ChatFollow.isBlank(builtRows: builtRows ?? self.builtRows, itemCount: itemCount ?? session.chat.items.count,
+                           rowInView: layout.rowInView)
+    }
+
     /// Der Verlauf ist weiß (`ChatFollow.isBlank`): an eine bestimmte Zeile
     /// springen, damit die LazyVStack sie baut. Wer folgt, an die letzte;
     /// wer weiter oben liest, an die zuletzt gebaute. Solange die Schätzung
@@ -282,7 +290,7 @@ struct ChatTranscript<UserMenu: View>: View {
                 // Im Hintergrund baut nichts; dort keine Versuche verbrauchen.
                 // Beim Zurückkommen stößt `scenePhase` erneut an.
                 guard scenePhase == .active else { return }
-                guard ChatFollow.isBlank(builtRows: builtRows, itemCount: session.chat.items.count) else { return }
+                guard isBlank() else { return }
                 attempt += 1
                 let rows = ChatRow.rows(of: session.chat.items, working: session.info.working)
                 let target = follow.following ? rows.last?.id
@@ -311,15 +319,17 @@ struct ChatTranscript<UserMenu: View>: View {
         let order = ChatRow.rows(of: session.chat.items, working: session.info.working).map(\.id)
         Task { @MainActor in
             var settled = 0
+            var stride = ReadingSpot.Stride()
             for _ in 0..<ChatFollow.resumeSteps {
                 try? await Task.sleep(for: .milliseconds(16))
                 guard !follow.following, follow.phase != .user else { return }
                 let fresh = layout.fresh
                 let topRow = ReadingSpot.at(visibleTop: layout.visibleTop, spans: fresh)?.rowID
                 switch spot.nextStep(visibleTop: layout.visibleTop, viewHeight: layout.viewHeight,
-                                     topRow: topRow, span: fresh[spot.rowID], order: order) {
+                                     topRow: topRow, span: fresh[spot.rowID], order: order, stride: stride.length) {
                 case .scroll(let top):
                     settled = 0
+                    stride.stepped(from: layout.visibleTop, to: top, viewHeight: layout.viewHeight)
                     position.scrollTo(y: top)
                 case .arrived:
                     // Ein paar Frames ruhig: angekommen.
@@ -415,6 +425,11 @@ final class TranscriptLayout {
     /// onDisappear nach dem Wiederöffnen nicht ankommt, räumt nichts auf.
     var fresh: [String: ReadingSpot.Span] {
         frames.filter { seen[$0.key, default: .min] >= pass - 2 }
+    }
+
+    /// Ob eine frisch gemessene Zeile ins Bild reicht (`ChatFollow.isBlank`).
+    var rowInView: Bool {
+        fresh.values.contains { $0.maxY > visibleTop && $0.minY < visibleTop + viewHeight }
     }
 }
 

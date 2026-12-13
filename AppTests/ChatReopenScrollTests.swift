@@ -13,10 +13,13 @@ import UIKit
 @Suite(.serialized) struct ChatReopenScrollTests {
     /// Wie die Sessionliste: Auswahl schiebt den Chat auf den Stapel.
     @Observable final class Nav {
-        var selection: String? { didSet { opened += 1 } }
-        var opened = 0
+        var selection: String?
+        /// Für den Wechsel in den Hintergrund und zurück.
+        var phase: ScenePhase = .active
     }
 
+    /// Aufgebaut wie SessionsView: Liste mit Tags, Auswahl schiebt den Chat
+    /// (auf iPhone-Größe die kompakte NavigationSplitView) auf den Stapel.
     struct Host: View {
         let nav: Nav
         let client: PiClient
@@ -24,14 +27,21 @@ import UIKit
         var body: some View {
             @Bindable var nav = nav
             NavigationSplitView {
-                List(Array(client.sessions.keys), id: \.self, selection: $nav.selection) { id in
-                    Text(id)
+                List(selection: $nav.selection) {
+                    ForEach(client.sortedSessions) { s in
+                        Text(s.info.title).tag(s.id)
+                    }
                 }
+                .navigationTitle("pi")
             } detail: {
-                if let id = nav.selection, client.sessions[id] != nil {
-                    ChatView(sessionID: id).id("\(id)-\(nav.opened)")
+                if let selection = nav.selection, client.sessions[selection] != nil {
+                    ChatView(sessionID: selection)
+                        .id(selection)
+                } else {
+                    ContentUnavailableView("Session wählen", systemImage: "bubble.left.and.text.bubble.right")
                 }
             }
+            .environment(\.scenePhase, nav.phase)
         }
     }
 
@@ -209,11 +219,12 @@ import UIKit
         }
     }
 
-    /// Mitten im Verlauf verlassen: Beim Zurückkehren steht dieselbe Zeile
+    /// Mitten im Verlauf verlassen (`at`: Anteil der Inhaltshöhe, 0 ganz
+    /// oben, der weiteste Rückweg): Beim Zurückkehren steht dieselbe Zeile
     /// oben, auf 2 Punkte genau, auch nach 1,2 s; mit `newTurns` kamen
     /// inzwischen neue Einträge, die nicht ans Ende ziehen dürfen.
-    @Test(arguments: [(30, 0), (60, 0), (200, 0), (60, 3), (200, 3)])
-    func wiederOeffnenAnDerLesestelle(items: Int, newTurns: Int) async throws {
+    @Test(arguments: [(30, 0, 0.45), (60, 0, 0.45), (200, 0, 0.45), (60, 3, 0.45), (200, 3, 0.45), (200, 0, 0)])
+    func wiederOeffnenAnDerLesestelle(items: Int, newTurns: Int, at: Double) async throws {
         let (client, id) = try Self.client(items: items)
         let session = try #require(client.sessions[id])
         let nav = Nav()
@@ -226,7 +237,7 @@ import UIKit
         try await Task.sleep(for: .milliseconds(1200))
         // Wie nach dem Hochscrollen: etwa in die Mitte, mitten in eine Zeile.
         let scroll = try #require(Self.transcript(in: window))
-        try await Self.drag(scroll, to: (scroll.contentSize.height * 0.45).rounded())
+        try await Self.drag(scroll, to: (scroll.contentSize.height * at).rounded())
         try await Task.sleep(for: .milliseconds(500))
         nav.selection = nil
         try await Task.sleep(for: .milliseconds(800))
@@ -251,8 +262,80 @@ import UIKit
             let again = try #require(spots[id])
             nav.selection = nil
             try await Task.sleep(for: .milliseconds(800))
-            #expect(again.rowID == spot.rowID, "\(items)/\(newTurns) #\(round + 1): \(spot) → \(again)")
-            #expect(abs(again.offset - spot.offset) < 2, "\(items)/\(newTurns) #\(round + 1): \(spot) → \(again)")
+            #expect(again.rowID == spot.rowID, "\(items)/\(newTurns)/\(at) #\(round + 1): \(spot) → \(again)")
+            #expect(abs(again.offset - spot.offset) < 2, "\(items)/\(newTurns)/\(at) #\(round + 1): \(spot) → \(again)")
         }
+    }
+
+    /// Wiedergeöffnet an der Lesestelle, dann kommen bei offenem Chat neue
+    /// Einträge, und die App geht in den Hintergrund und zurück: Die
+    /// Lesestelle bleibt. Wiedergeöffnet am Ende: Neue Einträge ziehen mit.
+    @Test(arguments: [60, 200])
+    func offenNachDemWiederoeffnen(items: Int) async throws {
+        let (client, id) = try Self.client(items: items)
+        let session = try #require(client.sessions[id])
+        let nav = Nav()
+        let spots = ReadingSpots()
+        let window = try await Self.show(client, nav: nav, spots: spots)
+        defer { window.isHidden = true }
+        try await Task.sleep(for: .milliseconds(300))
+
+        // Am Ende verlassen, wieder öffnen, neue Einträge: folgt.
+        nav.selection = id
+        try await Task.sleep(for: .milliseconds(1200))
+        nav.selection = nil
+        try await Task.sleep(for: .milliseconds(800))
+        nav.selection = id
+        try await Task.sleep(for: .milliseconds(1200))
+        for item in Self.turn(100) { session.chat.apply(item) }
+        try await Task.sleep(for: .milliseconds(800))
+        let following = try #require(try await Self.watch(window, ms: 200).last)
+        #expect(abs(following.gap) < 1, "am Ende, neue Einträge: \(following)")
+
+        // Mitten im Verlauf verlassen, wieder öffnen.
+        let scroll = try #require(Self.transcript(in: window))
+        try await Self.drag(scroll, to: (scroll.contentSize.height * 0.45).rounded())
+        try await Task.sleep(for: .milliseconds(500))
+        nav.selection = nil
+        try await Task.sleep(for: .milliseconds(800))
+        let spot = try #require(spots[id])
+        nav.selection = id
+        try await Task.sleep(for: .milliseconds(1200))
+
+        // Bei offenem Chat: neue Einträge, Hintergrund und zurück.
+        for turn in 0..<3 {
+            for item in Self.turn(200 + turn) { session.chat.apply(item) }
+            try await Task.sleep(for: .milliseconds(300))
+        }
+        nav.phase = .background
+        try await Task.sleep(for: .milliseconds(300))
+        nav.phase = .active
+        try await Task.sleep(for: .milliseconds(1500))
+
+        let end = try #require(try await Self.watch(window, ms: 200).last)
+        #expect(end.gap > 200, "an der Lesestelle, nicht am Ende: \(end)")
+        let now = try #require(Self.transcript(in: window))
+        spots[id] = nil
+        try await Self.drag(now, to: now.contentOffset.y)
+        try await Task.sleep(for: .milliseconds(100))
+        let again = try #require(spots[id])
+        #expect(again.rowID == spot.rowID, "\(items): \(spot) → \(again)")
+        #expect(abs(again.offset - spot.offset) < 2, "\(items): \(spot) → \(again)")
+    }
+
+    /// Der Weiß-Wächter sieht eine frisch gemessene Zeile im Bild; eine alte
+    /// Messung (Zeile seit Durchgängen nicht gemessen) zählt nicht.
+    @Test func zeileImBild() {
+        let layout = TranscriptLayout()
+        layout.visibleTop = 1000
+        layout.viewHeight = 600
+        layout.measured("a", ReadingSpot.Span(minY: 1200, maxY: 1300))
+        #expect(layout.rowInView)
+        layout.pass += 3
+        #expect(!layout.rowInView)
+        layout.measured("b", ReadingSpot.Span(minY: 3000, maxY: 3100))
+        #expect(!layout.rowInView)
+        layout.measured("c", ReadingSpot.Span(minY: 900, maxY: 1001))
+        #expect(layout.rowInView)
     }
 }

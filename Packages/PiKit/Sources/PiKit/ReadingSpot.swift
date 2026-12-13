@@ -53,9 +53,11 @@ public struct ReadingSpot: Equatable, Sendable {
     /// Richtung (aus der Reihenfolge `order`), wie beim Scrollen mit dem
     /// Finger: So baut die LazyVStack eine Zeile an die nächste und misst
     /// sie. Springt man weiter (auch zu einer ID), schätzt sie dort neu und
-    /// landet viele Zeilen daneben.
+    /// landet viele Zeilen daneben. Ist die Zeile noch weit weg, darf der
+    /// Schritt größer sein (`stride`, siehe `Stride`): Überspringt er sie,
+    /// kehrt sich die Richtung um, und der Schritt halbiert sich.
     public func nextStep(visibleTop top: Double, viewHeight: Double, topRow: String?, span: Span?,
-                         order: [String]) -> Step {
+                         order: [String], stride: Double? = nil) -> Step {
         guard let target = order.firstIndex(of: rowID) else { return .gone }
         let current = topRow.map { order.firstIndex(of: $0) } ?? order.indices.last
         guard viewHeight > 0, let current else { return .wait }
@@ -65,10 +67,36 @@ public struct ReadingSpot: Equatable, Sendable {
             guard abs(want - top) >= 1 else { return .arrived }
             return .scroll(to: want > top ? min(want, top + step) : max(want, top - step))
         }
-        if target < current { return top > 0 ? .scroll(to: max(top - step, 0)) : .arrived }
-        if target > current { return .scroll(to: top + step) }
+        let far = max(stride ?? step, step)
+        if target < current { return top > 0 ? .scroll(to: max(top - far, 0)) : .arrived }
+        if target > current { return .scroll(to: top + far) }
         return .wait
     }
+}
+
+extension ReadingSpot {
+    /// Wie weit ein Schritt geht, solange die Zeile nicht im Bild ist:
+    /// anfangs mehrere Bildhöhen, nach jedem Richtungswechsel die Hälfte,
+    /// nie unter 80 % der Bildhöhe. So ist auch eine Lesestelle ganz oben in
+    /// einem langen Verlauf schnell erreicht, ohne hin und her zu pendeln.
+    public struct Stride: Equatable, Sendable {
+        public private(set) var length: Double?
+        private var direction: Double = 0
+
+        public init() {}
+
+        /// Nach einem Schritt von `from` nach `to`, bei sichtbarer Höhe
+        /// `viewHeight`.
+        public mutating func stepped(from: Double, to: Double, viewHeight: Double) {
+            let dir: Double = to < from ? -1 : 1
+            let current = length ?? viewHeight * ReadingSpot.firstStride
+            length = direction != 0 && dir != direction ? max(current / 2, viewHeight * 0.8) : current
+            direction = dir
+        }
+    }
+
+    /// Der erste weite Schritt, in Bildhöhen.
+    public static let firstStride: Double = 4
 }
 
 /// Die Lesestellen der Sessions, solange die App läuft: Wer einen Chat
