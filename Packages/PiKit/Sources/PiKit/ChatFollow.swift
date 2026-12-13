@@ -62,7 +62,10 @@ public struct ChatFollow: Equatable, Sendable {
     public mutating func phaseChanged(to new: Phase) -> Scroll {
         let old = phase
         phase = new
-        if new == .idle, old != .animating { following = atBottom }
+        // Nur nach eigenem Scrollen. Ein Ruhig-Melden ohne Scrollen davor
+        // (etwa beim Push-Übergang des Wiederöffnens) ließ den Chat sonst
+        // wieder folgen, obwohl er an die Lesestelle zurück sollte.
+        if new == .idle, old == .user { following = atBottom }
         return new == .idle ? backFromPastEnd : .stay
     }
 
@@ -127,17 +130,41 @@ public struct ChatFollow: Equatable, Sendable {
         return .toEnd
     }
 
-    /// Der Chat erscheint. Lädt der Verlauf noch, holt `loadingChanged`
-    /// nachher ans Ende. Ist er schon da (Wiederöffnen einer Session, die
-    /// verbunden blieb), steht das ScrollView von selbst am Ende
-    /// (`ScrollPosition(edge: .bottom)`, Anker für den ersten Versatz), und
-    /// es bleibt beim Ende: kein `scrollTo` im ersten Frame. Das kam vor dem
-    /// Push-Übergang, der den Versatz danach zurücksetzt und erst dann die
-    /// Insets (Navigationsleiste, Eingabefeld) setzt; nach dem `scrollTo`
-    /// hielt der Anker für Größenänderungen das Ende dabei nicht mehr, und
-    /// der Verlauf stand eine Zeile und mehr vor dem Ende (13.12.).
-    public mutating func appeared(loading: Bool) {
+    /// Der Chat erscheint. `resume`: die beim Verlassen gemerkte
+    /// Lesestelle, nur wenn ihre Zeile noch im Verlauf steht.
+    ///
+    /// Mit Lesestelle geht es dorthin zurück (die Antwort), und es wird nicht
+    /// gefolgt: Was inzwischen dazukam, zieht nicht ans Ende, auch nicht der
+    /// Ladeschluss; der Knopf „Zum Ende“ erscheint.
+    ///
+    /// Ohne: Lädt der Verlauf noch, holt `loadingChanged` nachher ans Ende.
+    /// Ist er schon da (Wiederöffnen einer Session, die verbunden blieb),
+    /// steht das ScrollView von selbst am Ende (`ScrollPosition(edge:
+    /// .bottom)`, Anker für den ersten Versatz), und es bleibt beim Ende:
+    /// kein `scrollTo` im ersten Frame. Das kam vor dem Push-Übergang, der
+    /// den Versatz danach zurücksetzt und erst dann die Insets
+    /// (Navigationsleiste, Eingabefeld) setzt; nach dem `scrollTo` hielt der
+    /// Anker für Größenänderungen das Ende dabei nicht mehr, und der Verlauf
+    /// stand eine Zeile und mehr vor dem Ende (13.12.).
+    public mutating func appeared(loading: Bool, resume: ReadingSpot? = nil) -> ReadingSpot? {
+        if let resume {
+            initialLoad = false
+            following = false
+            return resume
+        }
         if !loading { initialLoad = false }
+        return nil
+    }
+
+    /// Wie viele Schritte (je ein Frame) `ChatTranscript` höchstens zur
+    /// Lesestelle geht, und wie viele ruhige Frames als angekommen gelten.
+    public static let resumeSteps = 150
+    public static let resumeSettledFrames = 5
+
+    /// Was beim Verlassen als Lesestelle bleibt: nichts, wer am Ende
+    /// folgte (der kommt wieder ans Ende), sonst die oberste Zeile.
+    public func leaving(at spot: ReadingSpot?) -> ReadingSpot? {
+        following && atBottom ? nil : spot
     }
 
     /// Der Verlauf ist fertig geladen (oder lädt wieder).

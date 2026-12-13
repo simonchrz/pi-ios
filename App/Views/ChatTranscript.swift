@@ -37,6 +37,13 @@ struct ChatTranscript<UserMenu: View>: View {
     @State private var expansion = ExpansionStore()
     /// Die im Sheet geöffnete Tool-Gruppe.
     @State private var openRun: ToolRunTarget?
+    /// Lesestellen aller Sessions; die eigene wird gemerkt, wenn das
+    /// Scrollen zur Ruhe kommt, und beim Erscheinen geholt.
+    @Environment(ReadingSpots.self) private var spots
+    /// Wo die gebauten Zeilen liegen und wo die sichtbare Oberkante steht,
+    /// für die Lesestelle. Eine Referenz ohne Beobachtung: Schreiben lässt
+    /// nichts neu rechnen.
+    @State private var layout = TranscriptLayout()
 
     var body: some View {
         let info = session.info
@@ -102,6 +109,19 @@ struct ChatTranscript<UserMenu: View>: View {
                             Color.yellow.opacity(0.15)
                         }
                     }
+                    // Die Lage für die Lesestelle, im Koordinatenraum des
+                    // Inhalts. Im Messen statt in `action`
+                    // (wie beim Versatz unten): Nach dem Wiederöffnen in der
+                    // NavigationSplitView kommen bei den Zeilen weder
+                    // `action` noch onAppear an (gleich nach dem Erscheinen
+                    // meldet SwiftUI den Chat als verschwunden), gemessen
+                    // wird aber weiter. Gemerkt wird, in welchem Durchgang:
+                    // Nur frisch gemessene Zeilen gelten (`fresh`).
+                    .onGeometryChange(for: Bool.self) { geo in
+                        let frame = geo.frame(in: .named(TranscriptLayout.space))
+                        layout.measured(row.id, ReadingSpot.Span(minY: frame.minY, maxY: frame.maxY))
+                        return true
+                    } action: { _ in }
                     .onAppear {
                         builtRows += 1
                         lastBuilt = row.id
@@ -118,6 +138,7 @@ struct ChatTranscript<UserMenu: View>: View {
             }
             .padding(.horizontal)
             .padding(.vertical, 12)
+            .coordinateSpace(.named(TranscriptLayout.space))
             .id(lazyGeneration)
             .environment(\.expansionStore, expansion)
         }
@@ -127,14 +148,33 @@ struct ChatTranscript<UserMenu: View>: View {
         // einklappende Gruppen); Begründung bei `ChatFollow.anchorsEnd`.
         .defaultScrollAnchor(follow.anchorsEnd ? .bottom : nil, for: .sizeChanges)
         .onScrollGeometryChange(for: Bool.self) { geo in
+            // Hier statt in `action`: Die meldet nur Änderungen, und beim
+            // Wiederöffnen steht die sichtbare Höhe oft von Anfang an fest.
+            // `layout` ist nicht beobachtet, das Schreiben kostet nichts.
+            layout.visibleTop = geo.contentOffset.y + geo.contentInsets.top
+            layout.pass += 1
+            layout.viewHeight = geo.containerSize.height
+            return true
+        } action: { _, _ in }
+        .onScrollGeometryChange(for: Bool.self) { geo in
             ChatFollow.isAtBottom(visibleMaxY: geo.visibleRect.maxY, contentHeight: geo.contentSize.height)
         } action: { _, bottom in
             follow.bottomChanged(bottom)
         }
         .onScrollPhaseChange { _, phase in
+            // Kam das Scrollen zur Ruhe (und meldet nicht nur ein frischer
+            // Chat beim Erscheinen „ruhig“)?
+            let settled = phase == .idle && follow.phase != .idle
             // Zur Ruhe gekommen und hinter dem Ende: zurück (`phaseChanged`).
             follow.phaseChanged(to: phase == .idle ? .idle : phase == .animating ? .animating : .user)
                 .perform(on: $position, reduceMotion: reduceMotion)
+            // Die Lesestelle merken, wenn das Scrollen zur Ruhe kommt, nicht
+            // beim Verlassen: `onDisappear` kommt beim Wiederöffnen gleich
+            // nach dem Erscheinen (Push-Übergang) und beim Verlassen nicht.
+            // Ohne gemessene Zeilen bleibt die alte.
+            if settled, let spot = ReadingSpot.at(visibleTop: layout.visibleTop, spans: layout.fresh) {
+                spots[session.id] = follow.leaving(at: spot)
+            }
         }
         .onScrollGeometryChange(for: Resize.self) { geo in
             Resize(container: geo.containerSize.height, content: geo.contentSize.height,
@@ -162,7 +202,11 @@ struct ChatTranscript<UserMenu: View>: View {
             // Gleich nur beim ersten Aufruf, also beim Erscheinen
             // (`ChatFollow.appeared`).
             if old == loading {
-                follow.appeared(loading: loading)
+                let rows = ChatRow.rows(of: session.chat.items, working: session.info.working)
+                let saved = spots[session.id].flatMap { spot in rows.contains { $0.id == spot.rowID } ? spot : nil }
+                if let spot = follow.appeared(loading: loading, resume: saved) {
+                    resume(at: spot)
+                }
             } else {
                 follow.loadingChanged(loading: loading).perform(on: $position, reduceMotion: reduceMotion)
             }
@@ -256,6 +300,40 @@ struct ChatTranscript<UserMenu: View>: View {
         }
     }
 
+    /// Zurück an die Lesestelle, Schritt für Schritt wie mit dem Finger
+    /// (`ReadingSpot.nextStep`): Ein Sprung zur ID der Zeile landet viele
+    /// Zeilen daneben, weil die LazyVStack ihre Lage anders schätzt, als sie
+    /// dann baut (im Simulator gemessen). Ein Schritt je Frame, höchstens
+    /// `ChatFollow.resumeSteps`; so fängt es auch ab, dass der Push-Übergang
+    /// den Versatz anfangs zurücksetzt. Kein Nachziehen bei Größenänderungen
+    /// (siehe `ChatFollow.anchorsEnd`); scrollt Simon selbst, ist Schluss.
+    private func resume(at spot: ReadingSpot) {
+        let order = ChatRow.rows(of: session.chat.items, working: session.info.working).map(\.id)
+        Task { @MainActor in
+            var settled = 0
+            for _ in 0..<ChatFollow.resumeSteps {
+                try? await Task.sleep(for: .milliseconds(16))
+                guard !follow.following, follow.phase != .user else { return }
+                let fresh = layout.fresh
+                let topRow = ReadingSpot.at(visibleTop: layout.visibleTop, spans: fresh)?.rowID
+                switch spot.nextStep(visibleTop: layout.visibleTop, viewHeight: layout.viewHeight,
+                                     topRow: topRow, span: fresh[spot.rowID], order: order) {
+                case .scroll(let top):
+                    settled = 0
+                    position.scrollTo(y: top)
+                case .arrived:
+                    // Ein paar Frames ruhig: angekommen.
+                    settled += 1
+                    if settled >= ChatFollow.resumeSettledFrames { return }
+                case .wait:
+                    settled = 0
+                case .gone:
+                    return
+                }
+            }
+        }
+    }
+
     /// Sprung zu einem Suchtreffer; der Highlight-Rahmen verfärbt sich
     /// nach zwei Sekunden zurück.
     private func jump(to target: JumpTarget, proxy: ScrollViewProxy) {
@@ -311,6 +389,32 @@ extension ChatFollow.Scroll {
                 position.wrappedValue.scrollTo(edge: .bottom)
             }
         }
+    }
+}
+
+/// Wo die gebauten Zeilen des Verlaufs liegen (Inhaltskoordinaten) und wo
+/// die sichtbare Oberkante steht, für die Lesestelle. Keine beobachtete
+/// Eigenschaft: Geschrieben wird beim Messen und bei jedem Scroll-Frame,
+/// das ließe sonst den Verlauf neu rechnen.
+final class TranscriptLayout {
+    static let space = "transcript"
+    var visibleTop: Double = 0
+    var viewHeight: Double = 0
+    /// Zählt die Messungen des ScrollViews (jeder Scroll-Frame).
+    var pass = 0
+    private var frames: [String: ReadingSpot.Span] = [:]
+    private var seen: [String: Int] = [:]
+
+    func measured(_ row: String, _ span: ReadingSpot.Span) {
+        frames[row] = span
+        seen[row] = pass
+    }
+
+    /// Die zuletzt gemessenen Zeilen. Ältere Lagen können überholt sein: Die
+    /// LazyVStack hält Zeilen außerhalb des Bilds mit alter Lage, und weil
+    /// onDisappear nach dem Wiederöffnen nicht ankommt, räumt nichts auf.
+    var fresh: [String: ReadingSpot.Span] {
+        frames.filter { seen[$0.key, default: .min] >= pass - 2 }
     }
 }
 

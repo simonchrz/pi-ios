@@ -74,7 +74,7 @@ import Testing
     /// selbst am Ende, ein `scrollTo` im ersten Frame ließ es davor stehen.
     @Test func wiederOeffnenOhneScrollTo() {
         var f = ChatFollow()
-        f.appeared(loading: false)
+        #expect(f.appeared(loading: false) == nil)
         #expect(!f.initialLoad)
         #expect(f.following)
         // Neue Einträge reißen weiter mit, solange man folgt.
@@ -82,9 +82,76 @@ import Testing
         // Erscheint der Chat, während der Verlauf lädt, holt das Ende
         // der Ladeschluss.
         var g = ChatFollow()
-        g.appeared(loading: true)
+        #expect(g.appeared(loading: true) == nil)
         #expect(g.initialLoad)
         #expect(g.loadingChanged(loading: false) == .toEnd)
+    }
+
+    /// Mitten im Verlauf verlassen: Beim Zurückkehren dort, und weder neue
+    /// Einträge noch der Ladeschluss ziehen ans Ende.
+    @Test func lesestelleBleibt() {
+        let spot = ReadingSpot(rowID: "e7", offset: 12)
+        var f = ChatFollow()
+        #expect(f.appeared(loading: true, resume: spot) == spot)
+        #expect(!f.following)
+        #expect(f.itemCountChanged(to: 40) == .stay)
+        #expect(f.loadingChanged(loading: false) == .stay)
+        #expect(f.lastItemChanged(isUser: false) == .stay)
+        // Der eigene Prompt holt weiter ans Ende.
+        #expect(f.lastItemChanged(isUser: true) == .toEndAnimated)
+    }
+
+    /// Gemerkt wird nur, wer nicht am Ende folgte.
+    @Test func verlassenMerktNurAbseitsVomEnde() {
+        let spot = ReadingSpot(rowID: "e3", offset: 0)
+        var f = ChatFollow()
+        #expect(f.leaving(at: spot) == nil)
+        f.bottomChanged(false)
+        #expect(f.leaving(at: spot) == spot)
+        f.bottomChanged(true)
+        f.jumped()
+        #expect(f.leaving(at: spot) == spot)
+    }
+
+    @Test func lesestelleSchrittweise() {
+        let order = ["a", "b", "c", "d", "e", "f"]
+        func step(_ row: String, _ offset: Double = 0, top: Double, topRow: String?,
+                  span: ReadingSpot.Span? = nil, height: Double = 500) -> ReadingSpot.Step {
+            ReadingSpot(rowID: row, offset: offset).nextStep(visibleTop: top, viewHeight: height,
+                                                              topRow: topRow, span: span, order: order)
+        }
+        let d = ReadingSpot.Span(minY: 1000, maxY: 1088)
+        // Steht oben: genau hin; schon da: angekommen.
+        #expect(step("d", 5, top: 1050, topRow: "d", span: d) == .scroll(to: 1005))
+        #expect(step("d", 5, top: 1005.5, topRow: "d", span: d) == .arrived)
+        // Im Bild, aber nicht oben: genau hin, höchstens einen Schritt.
+        #expect(step("d", top: 700, topRow: "b", span: d) == .scroll(to: 1000))
+        #expect(step("d", top: 300, topRow: "a", span: d, height: 800) == .scroll(to: 940))
+        // Nicht im Bild: einen Schritt in ihre Richtung, nie über den Anfang.
+        #expect(step("b", top: 1000, topRow: "d") == .scroll(to: 600))
+        #expect(step("b", top: 300, topRow: "d") == .scroll(to: 0))
+        #expect(step("a", top: 0, topRow: "b") == .arrived)
+        #expect(step("f", top: 1000, topRow: "d") == .scroll(to: 1400))
+        // Eine alte Lage außerhalb des Bilds zählt nicht.
+        #expect(step("f", top: 1000, topRow: "d", span: .init(minY: 3000, maxY: 3100)) == .scroll(to: 1400))
+        // Noch keine Zeile gemeldet (Push-Übergang): vom Ende aus.
+        #expect(step("b", top: 1000, topRow: nil) == .scroll(to: 600))
+        // Unbekannte oberste Zeile oder keine Höhe: warten; Zeile weg: aufgeben.
+        #expect(step("a", top: 0, topRow: "y") == .wait)
+        #expect(step("a", top: 0, topRow: "b", height: 0) == .wait)
+        #expect(step("x", top: 0, topRow: "b") == .gone)
+    }
+
+    @Test func obersteZeile() {
+        let spans: [String: ReadingSpot.Span] = [
+            "a": .init(minY: 12, maxY: 100), "b": .init(minY: 112, maxY: 400), "c": .init(minY: 412, maxY: 500),
+        ]
+        #expect(ReadingSpot.at(visibleTop: 150, spans: spans) == ReadingSpot(rowID: "b", offset: 38))
+        #expect(ReadingSpot.at(visibleTop: 112, spans: spans) == ReadingSpot(rowID: "b", offset: 0))
+        // Im Abstand zwischen zwei Zeilen: die obere, knapp ausgeblendet.
+        #expect(ReadingSpot.at(visibleTop: 405, spans: spans) == ReadingSpot(rowID: "b", offset: 293))
+        #expect(ReadingSpot.at(visibleTop: 0, spans: spans) == ReadingSpot(rowID: "a", offset: -12))
+        #expect(ReadingSpot.at(visibleTop: 0, spans: [:]) == nil)
     }
 
     @Test func nachDemLadenNurMitFolgen() {

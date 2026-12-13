@@ -13,7 +13,8 @@ import UIKit
 @Suite(.serialized) struct ChatReopenScrollTests {
     /// Wie die Sessionliste: Auswahl schiebt den Chat auf den Stapel.
     @Observable final class Nav {
-        var selection: String?
+        var selection: String? { didSet { opened += 1 } }
+        var opened = 0
     }
 
     struct Host: View {
@@ -28,10 +29,28 @@ import UIKit
                 }
             } detail: {
                 if let id = nav.selection, client.sessions[id] != nil {
-                    ChatView(sessionID: id).id(id)
+                    ChatView(sessionID: id).id("\(id)-\(nav.opened)")
                 }
             }
         }
+    }
+
+    /// Eine Frage und eine Antwort mittlerer Länge, wie sie nachkommen.
+    static func turn(_ i: Int) -> [Pirc_V1alpha1_ConversationItem] {
+        var q = Pirc_V1alpha1_ConversationItem()
+        q.entryID = "n\(i)q"
+        var u = Pirc_V1alpha1_UserMessage()
+        u.text = "Neue Frage \(i)"
+        q.body = .userMessage(u)
+        var a = Pirc_V1alpha1_ConversationItem()
+        a.entryID = "n\(i)a"
+        var m = Pirc_V1alpha1_AssistantMessage()
+        m.messageID = "n\(i)m"
+        var b = Pirc_V1alpha1_ContentBlock()
+        b.body = .text("Neue Antwort \(i).\n\nNoch ein Absatz, damit sie etwas Höhe hat.")
+        m.content = [b]
+        a.body = .assistantMessage(m)
+        return [q, a]
     }
 
     static func client(items count: Int) throws -> (PiClient, String) {
@@ -83,7 +102,10 @@ import UIKit
     static func transcript(in view: UIView) -> UIScrollView? {
         var best: UIScrollView?
         func walk(_ v: UIView) {
-            if let s = v as? UIScrollView, s.window != nil, !s.isHidden, s.alpha > 0,
+            // Nur eins, das im Fenster steht: Ein eben verlassener Chat kann
+            // noch neben dem Bildschirm in der Hierarchie hängen.
+            if let s = v as? UIScrollView, let w = s.window, !s.isHidden, s.alpha > 0,
+               abs(s.convert(s.bounds, to: w).minX) < 1,
                s.contentSize.height > (best?.contentSize.height ?? 0) {
                 best = s
             }
@@ -128,6 +150,41 @@ import UIKit
         return samples
     }
 
+    /// Wie ein Ziehen mit dem Finger: Die Delegate-Aufrufe drumherum melden
+    /// SwiftUI die Phase (erst dann folgt der Chat nicht mehr), das Ende
+    /// des Ziehens bringt sie zur Ruhe, und der Chat merkt die Lesestelle.
+    static func drag(_ scroll: UIScrollView, to y: CGFloat) async throws {
+        scroll.delegate?.scrollViewWillBeginDragging?(scroll)
+        scroll.setContentOffset(CGPoint(x: 0, y: y), animated: false)
+        scroll.delegate?.scrollViewDidScroll?(scroll)
+        // Den Finger kurz halten: Bis dahin hat SwiftUI neu gebaut, wie beim
+        // echten Ziehen vor dem Loslassen.
+        try await Task.sleep(for: .milliseconds(150))
+        var target = scroll.contentOffset
+        scroll.delegate?.scrollViewWillEndDragging?(scroll, withVelocity: .zero, targetContentOffset: &target)
+        scroll.delegate?.scrollViewDidEndDragging?(scroll, willDecelerate: false)
+    }
+
+    /// Ein Fenster mit Liste und Chat, wie in der App.
+    static func show(_ client: PiClient, nav: Nav, spots: ReadingSpots) async throws -> UIWindow {
+        // Läuft der Test als erster, ist die Szene der Host-App noch nicht da.
+        var windowScene: UIWindowScene? { UIApplication.shared.connectedScenes.lazy.compactMap { $0 as? UIWindowScene }.first }
+        for _ in 0..<100 where windowScene == nil {
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        let scene = try #require(windowScene)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(rootView: Host(nav: nav, client: client)
+            .environment(client)
+            .environment(DraftStore())
+            .environment(ReadMarks())
+            .environment(CompactionTimes())
+            .environment(PiSettings())
+            .environment(spots))
+        window.makeKeyAndVisible()
+        return window
+    }
+
     /// Vor dem Fix (30 Einträge, ab dem zweiten Öffnen): 290 Punkte vor dem
     /// Ende, dauerhaft. Das erste Öffnen ging, weil sich dabei noch die
     /// sichtbare Höhe änderte und der Anker das Ende nachzog.
@@ -135,15 +192,8 @@ import UIKit
     func wiederOeffnenStehtAmEnde(items: Int) async throws {
         let (client, id) = try Self.client(items: items)
         let nav = Nav()
-        let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
-        let window = UIWindow(windowScene: scene)
-        window.rootViewController = UIHostingController(rootView: Host(nav: nav, client: client)
-            .environment(client)
-            .environment(DraftStore())
-            .environment(ReadMarks())
-            .environment(CompactionTimes())
-            .environment(PiSettings()))
-        window.makeKeyAndVisible()
+        let spots = ReadingSpots()
+        let window = try await Self.show(client, nav: nav, spots: spots)
         defer { window.isHidden = true }
         try await Task.sleep(for: .milliseconds(300))
 
@@ -155,6 +205,54 @@ import UIKit
             #expect(abs(end.gap) < 1, "\(items) Einträge, Öffnen #\(round + 1): \(samples)")
             nav.selection = nil
             try await Task.sleep(for: .milliseconds(800))
+            #expect(spots[id] == nil, "am Ende verlassen: keine Lesestelle")
+        }
+    }
+
+    /// Mitten im Verlauf verlassen: Beim Zurückkehren steht dieselbe Zeile
+    /// oben, auf 2 Punkte genau, auch nach 1,2 s; mit `newTurns` kamen
+    /// inzwischen neue Einträge, die nicht ans Ende ziehen dürfen.
+    @Test(arguments: [(30, 0), (60, 0), (200, 0), (60, 3), (200, 3)])
+    func wiederOeffnenAnDerLesestelle(items: Int, newTurns: Int) async throws {
+        let (client, id) = try Self.client(items: items)
+        let session = try #require(client.sessions[id])
+        let nav = Nav()
+        let spots = ReadingSpots()
+        let window = try await Self.show(client, nav: nav, spots: spots)
+        defer { window.isHidden = true }
+        try await Task.sleep(for: .milliseconds(300))
+
+        nav.selection = id
+        try await Task.sleep(for: .milliseconds(1200))
+        // Wie nach dem Hochscrollen: etwa in die Mitte, mitten in eine Zeile.
+        let scroll = try #require(Self.transcript(in: window))
+        try await Self.drag(scroll, to: (scroll.contentSize.height * 0.45).rounded())
+        try await Task.sleep(for: .milliseconds(500))
+        nav.selection = nil
+        try await Task.sleep(for: .milliseconds(800))
+        let spot = try #require(spots[id], "mitten im Verlauf verlassen: Lesestelle gemerkt")
+
+        for turn in 0..<newTurns {
+            for item in Self.turn(turn) { session.chat.apply(item) }
+        }
+
+        for round in 0..<2 {
+            nav.selection = id
+            let samples = try await Self.watch(window, ms: 1200)
+            let end = try #require(samples.last)
+            // Nicht ans Ende gezogen …
+            #expect(end.gap > 200, "\(items) Einträge, Öffnen #\(round + 1): \(samples)")
+            // … sondern an derselben Stelle. Gemessen vom Chat selbst: ein
+            // Ziehen ohne Weg merkt die Stelle neu.
+            let now = try #require(Self.transcript(in: window))
+            spots[id] = nil
+            try await Self.drag(now, to: now.contentOffset.y)
+            try await Task.sleep(for: .milliseconds(100))
+            let again = try #require(spots[id])
+            nav.selection = nil
+            try await Task.sleep(for: .milliseconds(800))
+            #expect(again.rowID == spot.rowID, "\(items)/\(newTurns) #\(round + 1): \(spot) → \(again)")
+            #expect(abs(again.offset - spot.offset) < 2, "\(items)/\(newTurns) #\(round + 1): \(spot) → \(again)")
         }
     }
 }

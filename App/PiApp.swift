@@ -12,6 +12,8 @@ struct PiApp: App {
     @State private var background: BackgroundKeeper
     @State private var router: NotificationRouter
     @State private var drafts = DraftStore(defaults: .standard)
+    /// Wo man in den Chats las, solange die App läuft.
+    @State private var readingSpots = ReadingSpots()
     @State private var readMarks: ReadMarks
     /// Wie lange das Kompaktieren dauert: Countdown im Chat.
     @State private var compactionTimes = CompactionTimes(defaults: .standard)
@@ -58,6 +60,7 @@ struct PiApp: App {
                 .environment(client)
                 .environment(router)
                 .environment(drafts)
+                .environment(readingSpots)
                 .environment(readMarks)
                 .environment(compactionTimes)
                 .environment(settings)
