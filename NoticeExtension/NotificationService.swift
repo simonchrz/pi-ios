@@ -24,6 +24,17 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
     override func didReceive(_ request: UNNotificationRequest,
                              withContentHandler contentHandler: @escaping (UNNotificationContent) -> Void) {
         let content = (request.content.mutableCopy() as? UNMutableNotificationContent) ?? UNMutableNotificationContent()
+        // Push-Mitteilungen abgeschaltet (Einstellungen): still zustellen —
+        // kein Alert, kein Ton, kein Badge — und nicht erst nach dem Relay
+        // schauen. Der Push kommt an, aber es wird nichts angezeigt.
+        guard PiSettings.arePushNotificationsEnabled(in: UserDefaults(suiteName: ShareInbox.appGroup)) else {
+            content.title = ""
+            content.body = ""
+            content.sound = nil
+            content.badge = nil
+            contentHandler(content)
+            return
+        }
         // Der feste Text des Gateways ist englisch; bleibt er, dann so.
         content.title = "pi"
         content.body = "Eine Session braucht dich."

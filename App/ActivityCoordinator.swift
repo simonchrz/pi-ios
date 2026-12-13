@@ -14,6 +14,8 @@ import PiKit
 @MainActor
 final class ActivityCoordinator {
     private let client: PiClient
+    /// Ob Live Activity gezeigt wird (Einstellungen).
+    private let settings: PiSettings
     /// Laufende Activities je Session.
     private var activities: [String: Activity<PiActivityAttributes>] = [:]
     /// Token- und Zustands-Beobachtung je Session; enden mit der Activity.
@@ -32,14 +34,16 @@ final class ActivityCoordinator {
     /// (`ActivityPolicy.stillDismissed`).
     private var dismissed: Set<String> = []
 
-    init(client: PiClient) {
+    init(client: PiClient, settings: PiSettings) {
         self.client = client
+        self.settings = settings
     }
 
     /// Wendet `ActivityPolicy` auf die aktuelle Sessionliste an.
     func sync(_ infos: [SessionInfo]) {
         dismissed = ActivityPolicy.stillDismissed(dismissed, infos: infos)
-        let plan = ActivityPolicy.plan(infos: infos, active: Set(activities.keys), dismissed: dismissed)
+        let plan = ActivityPolicy.plan(infos: infos, active: Set(activities.keys), dismissed: dismissed,
+                                       enabled: settings.liveActivityEnabled)
         if !plan.start.isEmpty || !plan.end.isEmpty {
             print("[Activity] sync: starte \(plan.start), beende \(plan.end)")
         }

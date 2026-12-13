@@ -1,19 +1,31 @@
+import Observation
 import PiKit
 import SwiftUI
 
 struct SettingsView: View {
     @Environment(PiClient.self) private var client
+    @Environment(PiSettings.self) private var settings
     @Environment(\.dismiss) private var dismiss
     @State private var confirmUnpair = false
 
     var body: some View {
-        Form {
+        @Bindable var settings = settings
+        return Form {
             Section("Relay") {
                 LabeledContent("Adresse", value: client.relayURL?.absoluteString ?? "–")
                 LabeledContent("Status", value: statusText)
                 Button("Neu verbinden") { client.reconnectNow() }
             }
             ConnectionHealthView(health: client.connectionHealth)
+            Section {
+                Toggle("Live Activity", isOn: $settings.liveActivityEnabled)
+                Toggle("In der App", isOn: $settings.inAppNotificationsEnabled)
+                Toggle("Push", isOn: $settings.pushNotificationsEnabled)
+            } header: {
+                Text("Benachrichtigungen & Live Activity")
+            } footer: {
+                Text("Live Activity zeigt den Status in der Dynamic Island und auf dem Sperrbildschirm. „In der App“ meldet, solange die App läuft oder kürzlich im Hintergrund war; „Push“ auch, wenn die App geschlossen ist.")
+            }
             Section {
                 LabeledContent("Relay", value: client.relaySoftware.isEmpty ? "–" : client.relaySoftware)
                 LabeledContent("App", value: client.appVersion)

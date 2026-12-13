@@ -22,11 +22,16 @@ struct PiApp: App {
     /// Startet und beendet die Live Activity je Session
     /// (ActivityCoordinator).
     @State private var activities: ActivityCoordinator
+    /// Welche Hinweise die App zeigt: Live Activity, lokale und Push-
+    /// Mitteilungen. In der App Group, damit die Notice-Extension den
+    /// Push-Schalter lesen kann.
+    @State private var settings: PiSettings
 
     init() {
         let client = PiClient(deviceLabel: UIDevice.current.name, historyCache: FileHistoryCache())
+        let settings = PiSettings(defaults: UserDefaults(suiteName: ShareInbox.appGroup) ?? .standard)
         let readMarks = ReadMarks(defaults: .standard)
-        let background = BackgroundKeeper(marks: readMarks)
+        let background = BackgroundKeeper(marks: readMarks, settings: settings)
         let router = NotificationRouter(client: client, background: background)
         // Vor dem Ende des Starts: Eine Mitteilung kann die App gerade erst
         // geweckt haben (Antworten).
@@ -34,7 +39,7 @@ struct PiApp: App {
         let network = NetworkMonitor()
         network.start { path in client.networkChanged(path) }
         let push = PushCoordinator(client: client)
-        let activities = ActivityCoordinator(client: client)
+        let activities = ActivityCoordinator(client: client, settings: settings)
         // Das APNs-Token vom App-Delegate zum Koordinators geben.
         AppDelegate.onDeviceToken = { push.noteToken($0) }
         _network = State(initialValue: network)
@@ -44,6 +49,7 @@ struct PiApp: App {
         _router = State(initialValue: router)
         _push = State(initialValue: push)
         _activities = State(initialValue: activities)
+        _settings = State(initialValue: settings)
     }
 
     var body: some Scene {
@@ -54,11 +60,17 @@ struct PiApp: App {
                 .environment(drafts)
                 .environment(readMarks)
                 .environment(compactionTimes)
+                .environment(settings)
                 // Anfang und Ende jedes Kompaktierens, auch in Sessions,
                 // die gerade nicht offen sind.
                 .onChange(of: client.sessions.values.map(\.info), initial: true) { _, infos in
                     activities.sync(infos)
                     if client.state.isReady { compactionTimes.update(infos) }
+                }
+                // Der Live-Activity-Schalter wirkt sofort, nicht erst beim
+                // nächsten Session-Wechsel.
+                .onChange(of: settings.liveActivityEnabled) { _, _ in
+                    activities.sync(client.sessions.values.map(\.info))
                 }
                 .onChange(of: client.state.isReady) { _, ready in
                     if ready {
@@ -130,9 +142,12 @@ final class BackgroundKeeper {
     private var watcher: Task<Void, Never>?
     /// Für die Zahl am App-Icon, die eine Mitteilung mitbringt.
     private let marks: ReadMarks
+    /// Ob lokale Mitteilungen gezeigt werden (`inAppNotificationsEnabled`).
+    private let settings: PiSettings
 
-    init(marks: ReadMarks) {
+    init(marks: ReadMarks, settings: PiSettings) {
         self.marks = marks
+        self.settings = settings
     }
 
     /// So lange gilt pi nach einer Antwort aus einer Mitteilung als
@@ -161,7 +176,7 @@ final class BackgroundKeeper {
                 try? await Task.sleep(for: Self.pollInterval)
                 if Task.isCancelled { return }
                 let infos = client.sessions.values.map(\.info)
-                for alert in watch.alerts(for: infos) { Self.post(alert, badge: marks.unreadCount(infos)) }
+                for alert in watch.alerts(for: infos) { self?.post(alert, badge: marks.unreadCount(infos)) }
                 let grace = startingWork && ContinuousClock.now < started + Self.startGrace
                 if !client.state.isReady || !(grace || BackgroundWatch.worthStaying(infos)) { break }
             }
@@ -205,8 +220,10 @@ final class BackgroundKeeper {
         }
     }
 
-    /// `badge`: die Zahl ungelesener Sessions fürs App-Icon.
-    static func post(_ alert: BackgroundWatch.Alert, badge: Int? = nil) {
+    /// `badge`: die Zahl ungelesener Sessions fürs App-Icon. Unterdrückt,
+    /// wenn „In der App“ aus ist (`PiSettings.inAppNotificationsEnabled`).
+    func post(_ alert: BackgroundWatch.Alert, badge: Int? = nil) {
+        guard settings.inAppNotificationsEnabled else { return }
         let content = UNMutableNotificationContent()
         if let badge { content.badge = NSNumber(value: badge) }
         content.title = alert.title
@@ -400,7 +417,7 @@ final class NotificationRouter: NSObject, UNUserNotificationCenterDelegate {
         do {
             try await client.promptWhenConnected(text, to: session, timeout: Self.replyTimeout)
         } catch {
-            BackgroundKeeper.post(BackgroundWatch.Alert(
+            background.post(BackgroundWatch.Alert(
                 sessionID: session, identifier: "reply-failed-\(UUID().uuidString)",
                 title: "Antwort nicht gesendet", body: error.localizedDescription, replyable: true))
             return

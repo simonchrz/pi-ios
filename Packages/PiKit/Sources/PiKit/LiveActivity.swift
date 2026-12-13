@@ -152,8 +152,15 @@ public enum ActivityPolicy {
     /// `dismissed` sind Sessions, deren Activity der Nutzer im laufenden
     /// Turn weggewischt hat: sie bekommen erst im nächsten Turn wieder eine
     /// (siehe `stillDismissed`).
+    ///
+    /// `enabled` ist der Schalter aus den Einstellungen: ist er aus, startet
+    /// keine neue Activity und alle laufenden ended sie — abgeschaltet wird
+    /// in der App, nicht im System.
     public static func plan(infos: [SessionInfo], active: Set<String>,
-                            dismissed: Set<String> = []) -> ActivityPlan {
+                            dismissed: Set<String> = [], enabled: Bool = true) -> ActivityPlan {
+        guard enabled else {
+            return ActivityPlan(start: [], end: active.sorted())
+        }
         let present = Set(infos.map(\.id))
         let start = infos.filter { $0.working && !active.contains($0.id) && !dismissed.contains($0.id) }
             .map(\.id).sorted()

@@ -74,4 +74,16 @@ import Testing
         // Session weg: ebenso.
         #expect(ActivityPolicy.stillDismissed([working.id], infos: []).isEmpty)
     }
+
+    @Test("Live Activity aus: keine neue, alle laufenden endet")
+    func disabledEndsAll() {
+        let a = info("a", working: true)
+        let b = info("b", working: true)
+        // `a` hat eine Activity, `b` arbeitet. Aus → `a` endet, `b` startet nicht.
+        let plan = ActivityPolicy.plan(infos: [a, b], active: [a.id], enabled: false)
+        #expect(plan.start.isEmpty)
+        #expect(plan.end == [a.id])
+        // Selbst eine frische arbeitende Session startet nicht.
+        #expect(ActivityPolicy.plan(infos: [b], active: [], enabled: false).start.isEmpty)
+    }
 }
