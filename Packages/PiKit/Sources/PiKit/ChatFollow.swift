@@ -127,6 +127,19 @@ public struct ChatFollow: Equatable, Sendable {
         return .toEnd
     }
 
+    /// Der Chat erscheint. Lädt der Verlauf noch, holt `loadingChanged`
+    /// nachher ans Ende. Ist er schon da (Wiederöffnen einer Session, die
+    /// verbunden blieb), steht das ScrollView von selbst am Ende
+    /// (`ScrollPosition(edge: .bottom)`, Anker für den ersten Versatz), und
+    /// es bleibt beim Ende: kein `scrollTo` im ersten Frame. Das kam vor dem
+    /// Push-Übergang, der den Versatz danach zurücksetzt und erst dann die
+    /// Insets (Navigationsleiste, Eingabefeld) setzt; nach dem `scrollTo`
+    /// hielt der Anker für Größenänderungen das Ende dabei nicht mehr, und
+    /// der Verlauf stand eine Zeile und mehr vor dem Ende (13.12.).
+    public mutating func appeared(loading: Bool) {
+        if !loading { initialLoad = false }
+    }
+
     /// Der Verlauf ist fertig geladen (oder lädt wieder).
     public mutating func loadingChanged(loading: Bool) -> Scroll {
         guard !loading else { return .stay }

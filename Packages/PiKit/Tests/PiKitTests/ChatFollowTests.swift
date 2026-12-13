@@ -70,6 +70,23 @@ import Testing
         #expect(!f.initialLoad)
     }
 
+    /// Wiederöffnen mit schon geladenem Verlauf: Das ScrollView steht von
+    /// selbst am Ende, ein `scrollTo` im ersten Frame ließ es davor stehen.
+    @Test func wiederOeffnenOhneScrollTo() {
+        var f = ChatFollow()
+        f.appeared(loading: false)
+        #expect(!f.initialLoad)
+        #expect(f.following)
+        // Neue Einträge reißen weiter mit, solange man folgt.
+        #expect(f.itemCountChanged(to: 7) == .toEnd)
+        // Erscheint der Chat, während der Verlauf lädt, holt das Ende
+        // der Ladeschluss.
+        var g = ChatFollow()
+        g.appeared(loading: true)
+        #expect(g.initialLoad)
+        #expect(g.loadingChanged(loading: false) == .toEnd)
+    }
+
     @Test func nachDemLadenNurMitFolgen() {
         var f = ChatFollow()
         _ = f.loadingChanged(loading: false)

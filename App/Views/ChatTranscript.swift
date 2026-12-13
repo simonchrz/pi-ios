@@ -158,8 +158,14 @@ struct ChatTranscript<UserMenu: View>: View {
         .onChange(of: session.chat.items.count) { _, new in
             follow.itemCountChanged(to: new).perform(on: $position, reduceMotion: reduceMotion)
         }
-        .onChange(of: session.chat.loading, initial: true) { _, loading in
-            follow.loadingChanged(loading: loading).perform(on: $position, reduceMotion: reduceMotion)
+        .onChange(of: session.chat.loading, initial: true) { old, loading in
+            // Gleich nur beim ersten Aufruf, also beim Erscheinen
+            // (`ChatFollow.appeared`).
+            if old == loading {
+                follow.appeared(loading: loading)
+            } else {
+                follow.loadingChanged(loading: loading).perform(on: $position, reduceMotion: reduceMotion)
+            }
         }
         .onChange(of: session.chat.items.last?.id) { _, _ in
             follow.lastItemChanged(isUser: session.chat.items.last?.isUser == true)
