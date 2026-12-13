@@ -123,4 +123,43 @@ import Testing
         #expect(activity([user("u")], compacting: true) == .compacting)
         #expect(activity([]) == .working)
     }
+
+    // MARK: - Sheet einer Tool-Gruppe
+
+    @Test func sheetZeigtDieGruppe() {
+        let items = [user("u"), tool("t1"), think("d"), tool("t2"), say("a")]
+        #expect(ChatRow.sheetItems(groupID: "group-t1", in: items, working: false)?.map(\.id) == ["t1", "d", "t2"])
+    }
+
+    @Test func sheetNimmtDenLaufendenAufrufMit() {
+        // Der laufende Aufruf steht im Verlauf als eigene Zeile hinter der
+        // Gruppe; im Sheet gehört er dazu.
+        let items = [user("u"), tool("t1"), tool("t2"), tool("t3", done: false)]
+        #expect(ChatRow.rows(of: items, working: true).map(\.id) == ["u", "group-t1", "t3"])
+        #expect(ChatRow.sheetItems(groupID: "group-t1", in: items, working: true)?.map(\.id) == ["t1", "t2", "t3"])
+    }
+
+    @Test func sheetBleibtBeimWachsenDieselbeGruppe() {
+        var items = [user("u"), tool("t1"), tool("t2"), tool("t3", done: false)]
+        items[3] = tool("t3")
+        items.append(tool("t4", done: false))
+        #expect(ChatRow.sheetItems(groupID: "group-t1", in: items, working: true)?.map(\.id) == ["t1", "t2", "t3", "t4"])
+    }
+
+    @Test func sheetOhneFremdeZeilen() {
+        // Ein laufender Aufruf hinter einer anderen Zeile gehört nicht dazu
+        // (ein Fehler beendet die Gruppe), ebenso wenig ein offener
+        // Fragebogen direkt hinter der Gruppe.
+        let a = [user("u"), tool("t1"), tool("t2"), say("a", error: "kaputt"), tool("t3", done: false)]
+        #expect(ChatRow.rows(of: a, working: true).map(\.id) == ["u", "group-t1", "a", "t3"])
+        #expect(ChatRow.sheetItems(groupID: "group-t1", in: a, working: true)?.map(\.id) == ["t1", "t2"])
+        let b = [user("u"), tool("t1"), tool("t2"), questionnaire("q", done: false)]
+        #expect(ChatRow.sheetItems(groupID: "group-t1", in: b, working: true)?.map(\.id) == ["t1", "t2"])
+    }
+
+    @Test func sheetOhneGruppeIstNil() {
+        let items = [user("u"), tool("t1"), say("a")]
+        #expect(ChatRow.sheetItems(groupID: "group-t1", in: items, working: false) == nil)
+        #expect(ChatRow.sheetItems(groupID: "u", in: items, working: false) == nil)
+    }
 }

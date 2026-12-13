@@ -225,36 +225,23 @@ struct ThinkingView: View {
     }
 }
 
-/// Aufeinanderfolgende Tool-Aufrufe einer Arbeit, eingeklappt zu einer
-/// Zeile („12 Befehle ausgeführt“), ausklappbar wie in der Claude-App.
+/// Aufeinanderfolgende Tool-Aufrufe einer Arbeit als eine Zeile
+/// („12 Befehle ausgeführt“). Ein Tipp öffnet sie im Sheet (`ToolRunSheet`),
+/// statt sie im Verlauf aufzuklappen: Auf- und Zuklappen großer Zeilen in
+/// der LazyVStack ließ den Verlauf springen oder weiß werden
+/// (chat-scroll). So behält die Zeile im Verlauf immer ihre Höhe.
 struct ToolGroupView: View {
     let items: [ChatItem]
-    /// Ein Suchtreffer liegt in der Gruppe: aufklappen.
-    var reveal = false
-    /// Schlüssel im `ExpansionStore`; ohne bleibt der Zustand lokal.
-    var expansionKey: String?
-    @State private var localExpanded = false
-    @Environment(\.expansionStore) private var store
-
-    private var expanded: Binding<Bool> {
-        expansionBinding(store: store, key: expansionKey, local: $localExpanded)
-    }
+    /// Öffnet die Gruppe im Sheet.
+    let open: () -> Void
 
     private var summary: ToolGroupSummary { ToolGroupSummary(of: items) }
 
-    private var working: Bool { summary.working }
-
     var body: some View {
-        DisclosureGroup(isExpanded: expanded) {
-            VStack(alignment: .leading, spacing: 6) {
-                ForEach(items) { item in
-                    // Sprungziel der Suche innerhalb der Gruppe.
-                    ChatItemView(item: item).equatable().id(item.id)
-                }
-            }
-        } label: {
+        let summary = summary
+        Button(action: open) {
             HStack(spacing: 8) {
-                if working {
+                if summary.working {
                     ProgressView().controlSize(.mini)
                 } else if summary.failedCount > 0 {
                     Image(systemName: "xmark.circle.fill")
@@ -265,8 +252,7 @@ struct ToolGroupView: View {
                         .foregroundStyle(.green)
                         .font(.footnote)
                 }
-                Text(working ? "Arbeitet…"
-                             : "\(summary.toolCount) \(summary.toolCount == 1 ? "Befehl ausgeführt" : "Befehle ausgeführt")")
+                Text(summary.working ? "Arbeitet…" : Self.count(summary.toolCount))
                     .font(.footnote.bold())
                 if summary.failedCount > 0 {
                     Text("\(summary.failedCount) fehlgeschlagen")
@@ -277,20 +263,27 @@ struct ToolGroupView: View {
                 Text(Self.took(items))
                     .font(.caption2.monospaced())
                     .foregroundStyle(.tertiary)
+                Image(systemName: "chevron.right")
+                    .font(.caption2.bold())
+                    .foregroundStyle(.tertiary)
             }
+            .contentShape(.rect)
         }
+        .buttonStyle(.plain)
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
         .background(.quaternary.opacity(0.35), in: .rect(cornerRadius: 8))
-        .onChange(of: reveal, initial: true) { _, reveal in
-            if reveal { expanded.wrappedValue = true }
-        }
+        .accessibilityHint("Zeigt die Befehle")
+    }
+
+    static func count(_ n: Int) -> String {
+        "\(n) \(n == 1 ? "Befehl ausgeführt" : "Befehle ausgeführt")"
     }
 
     /// Die Dauer der Gruppe: vom ersten Aufruf bis zum letzten Ergebnis —
     /// die Phasendauer inklusive der Denkpausen dazwischen. Nicht die
     /// Länge des einzelnen schnellsten Befehls.
-    private static func took(_ items: [ChatItem]) -> String {
+    static func took(_ items: [ChatItem]) -> String {
         DurationText.span(of: items).map(DurationText.short) ?? ""
     }
 }

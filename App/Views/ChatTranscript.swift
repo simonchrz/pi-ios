@@ -35,6 +35,8 @@ struct ChatTranscript<UserMenu: View>: View {
     @Environment(\.scenePhase) private var scenePhase
     /// Welche Zeilen aufgeklappt sind; überlebt den Neubau einer Zeile.
     @State private var expansion = ExpansionStore()
+    /// Die im Sheet geöffnete Tool-Gruppe.
+    @State private var openRun: ToolRunTarget?
 
     var body: some View {
         let info = session.info
@@ -90,10 +92,9 @@ struct ChatTranscript<UserMenu: View>: View {
                                 ChatItemView(item: item).equatable()
                             }
                         case .toolGroup(let items):
-                            // Liegt der Suchtreffer in der Gruppe, klappt sie auf.
-                            ToolGroupView(items: items, reveal: jumpTarget.map { target in
-                                target.rowID == row.id && items.contains { $0.id == target.itemID }
-                            } ?? false, expansionKey: Expansion.Key.group(row.id))
+                            ToolGroupView(items: items) {
+                                openRun = ToolRunTarget(groupID: row.id)
+                            }
                         }
                     }
                     .background {
@@ -163,6 +164,10 @@ struct ChatTranscript<UserMenu: View>: View {
         .onChange(of: session.chat.items.last?.id) { _, _ in
             follow.lastItemChanged(isUser: session.chat.items.last?.isUser == true)
                 .perform(on: $position, reduceMotion: reduceMotion)
+        }
+        .sheet(item: $openRun) { target in
+            ToolRunSheet(session: session, target: target)
+                .environment(\.expansionStore, expansion)
         }
         .scrollDismissesKeyboard(.interactively)
         // Ein Tipp in den Verlauf schließt die Tastatur. Gleichzeitig, damit
@@ -256,13 +261,12 @@ struct ChatTranscript<UserMenu: View>: View {
         }
         Task { @MainActor in
             if target.itemID != target.rowID {
-                // Treffer in einer Tool-Gruppe: Sie klappt erst auf, wenn ihre
-                // Zeile steht; danach zum Eintrag selbst.
-                try? await Task.sleep(for: .milliseconds(350))
+                // Treffer in einer Tool-Gruppe: Erst die Zeile zeigen, dann
+                // die Gruppe im Sheet öffnen, dort am Treffer. Gewartet wird,
+                // bis das Suchsheet ganz zu ist; sonst kommt das neue nicht.
+                try? await Task.sleep(for: .milliseconds(500))
                 guard jumpTarget == target else { return }
-                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) {
-                    proxy.scrollTo(target.itemID, anchor: .center)
-                }
+                openRun = ToolRunTarget(groupID: target.rowID, focusItem: target.itemID)
             }
             try? await Task.sleep(for: .seconds(2))
             if jumpTarget == target { jumpTarget = nil }
@@ -313,5 +317,97 @@ struct ExtensionStatus: View {
         if let ui = session.chat.extensionUI, !ui.statuses.isEmpty {
             StatusLine(ui: ui)
         }
+    }
+}
+
+/// Welche Tool-Gruppe das Sheet zeigt, und an welchem Eintrag es öffnet
+/// (Suchtreffer).
+struct ToolRunTarget: Identifiable, Equatable {
+    let groupID: String
+    var focusItem: String?
+    var id: String { groupID }
+}
+
+/// Eine Tool-Gruppe im Sheet: jeder Aufruf mit Befehl, Ausgabe und Diff zum
+/// Aufklappen, außerhalb des Verlaufs. Liest die Gruppe live aus dem Chat
+/// (`ChatRow.sheetItems`), wächst also mit, solange pi arbeitet. Ein
+/// VStack statt LazyVStack: Eine Gruppe hat Dutzende Zeilen, nicht
+/// Tausende, und so gibt es hier keine Höhenschätzung, die springt.
+struct ToolRunSheet: View {
+    let session: SessionState
+    let target: ToolRunTarget
+    @Environment(\.dismiss) private var dismiss
+    /// Der Suchtreffer leuchtet kurz auf.
+    @State private var highlight: String?
+
+    var body: some View {
+        let items = ChatRow.sheetItems(groupID: target.groupID, in: session.chat.items, working: session.info.working)
+        let summary = items.map(ToolGroupSummary.init(of:))
+        NavigationStack {
+            Group {
+                if let items, !items.isEmpty {
+                    list(items, running: summary?.working == true)
+                } else {
+                    ContentUnavailableView("Nicht mehr im Verlauf", systemImage: "hammer",
+                                           description: Text("Die Befehle stehen nach dem Kompaktieren oder Neuladen nicht mehr im Chat."))
+                }
+            }
+            .navigationTitle(title(summary))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if let items {
+                    ToolbarItem(placement: .principal) {
+                        VStack(spacing: 0) {
+                            Text(title(summary)).font(.headline)
+                            Text(ToolGroupView.took(items))
+                                .font(.caption2.monospaced())
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Fertig") { dismiss() }
+                }
+            }
+        }
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .presentationContentInteraction(.scrolls)
+    }
+
+    private func list(_ items: [ChatItem], running: Bool) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(items) { item in
+                        ChatItemView(item: item).equatable()
+                            .id(item.id)
+                            .background {
+                                if highlight == item.id {
+                                    Color.yellow.opacity(0.15)
+                                }
+                            }
+                    }
+                }
+                .padding()
+            }
+            // Öffnet beim Neuesten; solange pi arbeitet, bleibt das Ende
+            // stehen, wenn neue Aufrufe dazukommen.
+            .defaultScrollAnchor(target.focusItem == nil ? .bottom : .top, for: .initialOffset)
+            .defaultScrollAnchor(running ? .bottom : .top, for: .sizeChanges)
+            .task {
+                guard let focus = target.focusItem else { return }
+                highlight = focus
+                try? await Task.sleep(for: .milliseconds(100))
+                proxy.scrollTo(focus, anchor: .center)
+                try? await Task.sleep(for: .seconds(2))
+                withAnimation { highlight = nil }
+            }
+        }
+    }
+
+    private func title(_ summary: ToolGroupSummary?) -> String {
+        guard let summary else { return "Befehle" }
+        return summary.working ? "Arbeitet… (\(summary.toolCount))" : ToolGroupView.count(summary.toolCount)
     }
 }

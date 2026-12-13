@@ -116,6 +116,23 @@ public enum ChatRow: Identifiable, Equatable, Sendable {
         }?.id
     }
 
+    /// Was das Sheet einer Tool-Gruppe zeigt: die Einträge der Gruppe mit
+    /// dieser Zeilen-ID, und solange gearbeitet wird auch den laufenden
+    /// Aufruf, der als eigene Zeile direkt dahinter steht (`rows`). Das
+    /// Sheet bleibt so offen und wächst mit, während hinten Aufrufe
+    /// dazukommen; die ID ändert sich dabei nicht. nil, wenn es die Gruppe
+    /// nicht (mehr) gibt, etwa nach dem Kompaktieren.
+    public static func sheetItems(groupID: String, in items: [ChatItem], working: Bool) -> [ChatItem]? {
+        let all = rows(of: items, working: working)
+        guard let index = all.firstIndex(where: { $0.id == groupID }),
+              case .toolGroup(var group) = all[index] else { return nil }
+        if working, index + 1 == all.count - 1, case .item(let next) = all[index + 1],
+           case .tool(let name, _, _, nil) = next.content, !QuestionnaireCall.isQuestionnaire(tool: name) {
+            group.append(next)
+        }
+        return group
+    }
+
     /// Ob hinter `index` noch ein Tool-Aufruf folgt (Gedanken zählen nicht,
     /// Fragebögen beenden die Suche).
     private static func hasToolAhead(_ items: [ChatItem], after index: Int) -> Bool {
