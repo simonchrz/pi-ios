@@ -61,7 +61,7 @@ struct ResumeView: View {
     private func details(_ s: PastSessionInfo) -> String {
         var parts: [String] = []
         if allFolders, !s.cwd.isEmpty { parts.append(NewAgentView.short(s.cwd)) }
-        if let date = s.modifiedAt { parts.append(date.formatted(.relative(presentation: .named))) }
+        if let date = s.modifiedAt { parts.append(RelativeTime.text(date)) }
         parts.append(s.messageCount == 1 ? "1 Nachricht" : "\(s.messageCount) Nachrichten")
         return parts.joined(separator: " · ")
     }
@@ -192,7 +192,7 @@ struct TreeView: View {
         var parts: [String] = []
         if b.current { parts.append("aktuell") }
         parts.append(b.messageCount == 1 ? "1 Nachricht" : "\(b.messageCount) Nachrichten")
-        if let date = b.modifiedAt { parts.append(date.formatted(.relative(presentation: .named))) }
+        if let date = b.modifiedAt { parts.append(RelativeTime.text(date)) }
         return parts.joined(separator: " · ")
     }
 

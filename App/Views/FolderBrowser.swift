@@ -77,7 +77,7 @@ private struct FolderRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(node.name)
                 if node.hadSessions, let last = node.lastUsed {
-                    Text("pi lief hier · \(last.formatted(.relative(presentation: .named)))")
+                    Text("pi lief hier · \(RelativeTime.text(last))")
                         .font(.caption).foregroundStyle(.secondary)
                 } else if node.hadSessions {
                     Text("pi lief hier").font(.caption).foregroundStyle(.secondary)
