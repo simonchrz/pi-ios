@@ -141,17 +141,11 @@ private func branch(leafID: String = "leaf", current: Bool = true) -> Pirc_V1alp
 }
 
 @Suite struct PromptSizeTests {
-    @Test func mbFormatsOneDecimal() {
-        let text = PromptSizeError.mb(1_572_864)
-        let expected = (1.5).formatted(.number.precision(.fractionLength(1))) + " MB"
-        #expect(text == expected)
-    }
-
     @Test func textTooLargeMentionsBothSizesAndTheFileHint() {
         let description = try! #require(
             PromptSizeError.textTooLarge(bytes: 2_097_152, limit: 1_048_576).errorDescription)
         #expect(description.contains("Datei anhängen"))
-        #expect(description.contains(PromptSizeError.mb(2_097_152)))
-        #expect(description.contains(PromptSizeError.mb(1_048_576)))
+        #expect(description.contains(ByteFormat.string(2_097_152)))
+        #expect(description.contains(ByteFormat.string(1_048_576)))
     }
 }

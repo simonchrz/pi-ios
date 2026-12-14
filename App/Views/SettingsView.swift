@@ -74,7 +74,7 @@ struct SettingsView: View {
     private var frameText: String {
         let bytes = client.maxFrameBytes
         guard bytes > 0 else { return "–" }
-        return ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .binary)
+        return ByteFormat.string(bytes)
     }
 
     private var statusText: String {

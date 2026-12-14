@@ -8,12 +8,8 @@ public enum PromptSizeError: Error, LocalizedError, Equatable {
     public var errorDescription: String? {
         switch self {
         case .textTooLarge(let bytes, let limit):
-            "Der Text ist zu groß für eine Nachricht (\(Self.mb(bytes)) statt höchstens \(Self.mb(limit))). "
+            "Der Text ist zu groß für eine Nachricht (\(ByteFormat.string(bytes)) statt höchstens \(ByteFormat.string(limit))). "
                 + "Große Texte bitte als Datei anhängen."
         }
-    }
-
-    static func mb(_ bytes: Int) -> String {
-        (Double(bytes) / 1_048_576).formatted(.number.precision(.fractionLength(1))) + " MB"
     }
 }

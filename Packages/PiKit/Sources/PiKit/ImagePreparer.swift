@@ -24,12 +24,8 @@ public enum ImagePreparationError: Error, LocalizedError, Equatable {
         case .unreadable:
             "Ein Bild ließ sich nicht lesen."
         case .tooLarge(let bytes, let limit):
-            "Die Bilder sind zusammen zu groß (\(Self.mb(bytes)) statt höchstens \(Self.mb(limit))). Bitte weniger Bilder anhängen."
+            "Die Bilder sind zusammen zu groß (\(ByteFormat.string(bytes)) statt höchstens \(ByteFormat.string(limit))). Bitte weniger Bilder anhängen."
         }
-    }
-
-    private static func mb(_ bytes: Int) -> String {
-        (Double(bytes) / 1_048_576).formatted(.number.precision(.fractionLength(1))) + " MB"
     }
 }
 

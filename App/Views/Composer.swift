@@ -203,7 +203,7 @@ struct Composer: View {
     }
 
     private func byteCount(_ bytes: Int) -> String {
-        ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)
+        ByteFormat.string(bytes)
     }
 
     /// Schreibt großen Text aus dem Feld in den Chip (davorliegender
