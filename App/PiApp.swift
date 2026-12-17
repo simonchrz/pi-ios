@@ -41,7 +41,7 @@ struct PiApp: App {
         let network = NetworkMonitor()
         network.start { path in client.networkChanged(path) }
         let push = PushCoordinator(client: client)
-        let activities = ActivityCoordinator(client: client, settings: settings)
+        let activities = ActivityCoordinator(client: client, settings: settings, marks: readMarks)
         // Das APNs-Token vom App-Delegate zum Koordinators geben.
         AppDelegate.onDeviceToken = { push.noteToken($0) }
         _network = State(initialValue: network)
@@ -52,6 +52,11 @@ struct PiApp: App {
         _push = State(initialValue: push)
         _activities = State(initialValue: activities)
         _settings = State(initialValue: settings)
+    }
+
+    /// Die Sessions mit ungelesener Meldung (ReadMarks).
+    private var unreadSessions: Set<String> {
+        Set(client.sessions.values.map(\.info).filter { readMarks.isUnread($0) }.map(\.id))
     }
 
     var body: some Scene {
@@ -73,6 +78,10 @@ struct PiApp: App {
                 // Der Live-Activity-Schalter wirkt sofort, nicht erst beim
                 // nächsten Session-Wechsel.
                 .onChange(of: settings.liveActivityEnabled) { _, _ in
+                    activities.sync(client.sessions.values.map(\.info))
+                }
+                // Eine Meldung in der App gelesen: ihre Live Activity endet.
+                .onChange(of: unreadSessions) { _, _ in
                     activities.sync(client.sessions.values.map(\.info))
                 }
                 .onChange(of: client.state.isReady) { _, ready in

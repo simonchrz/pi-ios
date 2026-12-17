@@ -146,10 +146,16 @@ public struct ActivityPlan: Equatable, Sendable {
 /// Sessionliste, damit die Regeln ohne ActivityKit testbar sind.
 public enum ActivityPolicy {
     /// Eine Session, die arbeitet und noch keine Activity hat, bekommt
-    /// eine; eine laufende behält sie. Beendet wird nur, wenn die Session
-    /// weg ist — nicht, wenn pi aufhört zu arbeiten: Zwischen den Turns
-    /// zeigt die Activity den letzten geschobenen Stand (finished,
-    /// failed, question kommt per Push vom Host).
+    /// eine; eine laufende behält sie. Hört pi auf zu arbeiten, zeigt die
+    /// Activity den letzten geschobenen Stand (finished, failed, question
+    /// kommt per Push vom Host) — bis Simon diese Meldung in der App
+    /// gesehen hat oder die Session weg ist.
+    ///
+    /// Gesehen heißt: Die Session arbeitet nicht, ihre Notice ist neuer
+    /// als `baseline` (die Notice beim Start der Activity) und `seen` sagt
+    /// ja (ReadMarks). Die Grenze braucht es, weil `working` vor der neuen
+    /// Ankündigung kommt: Kurz steht noch die alte, längst gelesene Notice
+    /// da, und die Activity verschwände, bevor „Fertig“ ankommt.
     ///
     /// `dismissed` sind Sessions, deren Activity der Nutzer im laufenden
     /// Turn weggewischt hat: sie bekommen erst im nächsten Turn wieder eine
@@ -159,15 +165,29 @@ public enum ActivityPolicy {
     /// keine neue Activity und alle laufenden ended sie — abgeschaltet wird
     /// in der App, nicht im System.
     public static func plan(infos: [SessionInfo], active: Set<String>,
-                            dismissed: Set<String> = [], enabled: Bool = true) -> ActivityPlan {
+                            dismissed: Set<String> = [], enabled: Bool = true,
+                            baseline: [String: UInt64] = [:],
+                            seen: (SessionInfo) -> Bool = { _ in false }) -> ActivityPlan {
         guard enabled else {
             return ActivityPlan(start: [], end: active.sorted())
         }
         let present = Set(infos.map(\.id))
         let start = infos.filter { $0.working && !active.contains($0.id) && !dismissed.contains($0.id) }
             .map(\.id).sorted()
-        let end = active.subtracting(present).sorted()
+        let read = infos.filter {
+            active.contains($0.id) && seenSince(baseline[$0.id], info: $0, seen: seen)
+        }.map(\.id)
+        let end = active.subtracting(present).union(read).sorted()
         return ActivityPlan(start: start, end: end)
+    }
+
+    /// Ob die Meldung, die die Activity gerade zeigt, schon gesehen ist:
+    /// pi arbeitet nicht, die Notice kam nach `baseline` und ist gelesen.
+    /// Ohne Notice nach dem Start bleibt die Activity, wie bisher.
+    public static func seenSince(_ baseline: UInt64?, info: SessionInfo,
+                                 seen: (SessionInfo) -> Bool) -> Bool {
+        guard !info.working, let notice = info.notice, notice.number > (baseline ?? 0) else { return false }
+        return seen(info)
     }
 
     /// Welche weggewischten Sessions weiter ruhen: nur die, die noch

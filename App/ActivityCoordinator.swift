@@ -3,7 +3,8 @@ import Foundation
 import PiKit
 
 /// Startet die Live Activity einer Session, sobald sie arbeitet, beendet
-/// sie, sobald die Session weg ist — und bringt das Push-Token jeder
+/// sie, sobald Simon die letzte Meldung in der App gesehen hat oder die
+/// Session weg ist — und bringt das Push-Token jeder
 /// Activity zum Gateway und Relay (`RegisterActivity`). Inhalte (Status,
 /// Detail) schickt der Host über das Relay; hier wird selbst keiner
 /// geschrieben.
@@ -16,6 +17,9 @@ final class ActivityCoordinator {
     private let client: PiClient
     /// Ob Live Activity gezeigt wird (Einstellungen).
     private let settings: PiSettings
+    /// Was in der App gelesen ist: Ist die Meldung der Activity gesehen,
+    /// endet sie.
+    private let marks: ReadMarks
     /// Laufende Activities je Session.
     private var activities: [String: Activity<PiActivityAttributes>] = [:]
     /// Token- und Zustands-Beobachtung je Session; enden mit der Activity.
@@ -33,17 +37,27 @@ final class ActivityCoordinator {
     /// Im laufenden Turn weggewischt: keine neue Activity bis zum nächsten
     /// (`ActivityPolicy.stillDismissed`).
     private var dismissed: Set<String> = []
+    /// Die Notice-Nummer je Session, als ihre Activity startete: erst eine
+    /// neuere, gelesene Notice beendet sie (`ActivityPolicy.seenSince`).
+    private var baselines: [String: UInt64] = [:]
+    /// Activities, die die App beendet hat, deren Ende aber noch läuft:
+    /// nicht wieder übernehmen.
+    private var ending: Set<String> = []
 
-    init(client: PiClient, settings: PiSettings) {
+    init(client: PiClient, settings: PiSettings, marks: ReadMarks) {
         self.client = client
         self.settings = settings
+        self.marks = marks
     }
 
     /// Wendet `ActivityPolicy` auf die aktuelle Sessionliste an.
     func sync(_ infos: [SessionInfo]) {
         dismissed = ActivityPolicy.stillDismissed(dismissed, infos: infos)
+        if settings.liveActivityEnabled { adoptRunning(infos) }
+        let marks = marks
         let plan = ActivityPolicy.plan(infos: infos, active: Set(activities.keys), dismissed: dismissed,
-                                       enabled: settings.liveActivityEnabled)
+                                       enabled: settings.liveActivityEnabled, baseline: baselines,
+                                       seen: { !marks.isUnread($0) })
         if !plan.start.isEmpty || !plan.end.isEmpty {
             print("[Activity] sync: starte \(plan.start), beende \(plan.end)")
         }
@@ -67,6 +81,26 @@ final class ActivityCoordinator {
         }
     }
 
+    /// Eine noch sichtbare Activity, die die App nicht kennt — nach einem
+    /// Neustart der App, etwa wenn iOS sie im Hintergrund beendet hat —
+    /// übernehmen, wenn die Session nicht mehr arbeitet. Sonst bliebe sie
+    /// stehen, bis man sie wegwischt. Grenze 0: Ihre Meldung ist die
+    /// aktuelle Notice, ist die gelesen, endet sie. Arbeitet die Session,
+    /// übernimmt `start()` sie mit der aktuellen Notice als Grenze.
+    private func adoptRunning(_ infos: [SessionInfo]) {
+        for info in infos where !info.working && activities[info.id] == nil && !dismissed.contains(info.id) {
+            guard let existing = existingActivity(for: info.id) else { continue }
+            print("[Activity] übernehme \(info.id) nach Neustart")
+            watch(existing, for: info.id, baseline: 0)
+        }
+    }
+
+    private func existingActivity(for sessionID: String) -> Activity<PiActivityAttributes>? {
+        Activity<PiActivityAttributes>.activities.first {
+            $0.attributes.sessionID == sessionID && $0.activityState == .active && !ending.contains($0.id)
+        }
+    }
+
     private func start(_ info: SessionInfo) {
         guard activities[info.id] == nil else { return }
         guard ActivityAuthorizationInfo().areActivitiesEnabled else {
@@ -74,9 +108,7 @@ final class ActivityCoordinator {
             return
         }
         let activity: Activity<PiActivityAttributes>
-        if let existing = Activity<PiActivityAttributes>.activities.first(where: {
-            $0.attributes.sessionID == info.id && $0.activityState == .active
-        }) {
+        if let existing = existingActivity(for: info.id) {
             // Nach einem App-Neustart läuft die Activity womöglich weiter:
             // die bestehende übernehmen statt eine zweite zu starten.
             activity = existing
@@ -92,9 +124,14 @@ final class ActivityCoordinator {
                 return
             }
         }
-        activities[info.id] = activity
         print("[Activity] gestartet für \(info.id) (\(info.title))")
-        let id = info.id
+        watch(activity, for: info.id, baseline: info.notice?.number ?? 0)
+    }
+
+    /// Merkt sich die Activity und beobachtet Token und Zustand.
+    private func watch(_ activity: Activity<PiActivityAttributes>, for id: String, baseline: UInt64) {
+        activities[id] = activity
+        baselines[id] = baseline
         let activityID = activity.id
         // Hier fassen nur der MainActor und `end()` die Activity an; die
         // Tasks erben den MainActor, aber der Compiler weiß nicht, dass
@@ -142,8 +179,13 @@ final class ActivityCoordinator {
         guard let activity = activities.removeValue(forKey: sessionID) else { return }
         // Wie in start(): der Compiler weiß nicht, dass `Activity`
         // Sendable ist; auch hier fasst sie nur der MainActor an.
-        nonisolated(unsafe) let ending = activity
-        Task { await ending.end(nil, dismissalPolicy: .immediate) }
+        nonisolated(unsafe) let closing = activity
+        let activityID = activity.id
+        ending.insert(activityID)
+        Task {
+            await closing.end(nil, dismissalPolicy: .immediate)
+            self.ending.remove(activityID)
+        }
         Task { try? await self.client.unregisterActivity(for: sessionID) }
     }
 
@@ -152,6 +194,7 @@ final class ActivityCoordinator {
         watchTasks[sessionID] = nil
         latestTokens[sessionID] = nil
         handles[sessionID] = nil
+        baselines[sessionID] = nil
         enrolled.remove(sessionID)
     }
 
