@@ -136,6 +136,12 @@ final class FakeRelay: WebSocketConnector, @unchecked Sendable {
     var listCommandsCalls = 0
     var compacts: [String] = []
     var reloads = 0
+    /// Ob die Session bei der Ankündigung arbeitet (ein Turn läuft).
+    var announceWorking = false
+    /// Ob Abort den laufenden Turn beendet (WorkingChanged(false), Accepted);
+    /// sonst antwortet er mit BUSY, als liefe nichts.
+    var abortEndsTurn = false
+    var aborts = 0
     /// Ob der erste Stop-Request mit BUSY abgewiesen wird.
     var busyOnStop = false
     var stopCalls = 0
@@ -217,6 +223,7 @@ final class FakeRelay: WebSocketConnector, @unchecked Sendable {
         a.requests = ["prompt", "abort", "history_request", "list_models"] + extraRequests
         a.model.provider = "ollama"
         a.model.id = "qwen"
+        a.working = announceWorking
         if withQuestionnaire {
             a.requests += ["answer"]
             var q = Pirc_V1alpha1_Question()
@@ -589,6 +596,20 @@ final class FakeRelay: WebSocketConnector, @unchecked Sendable {
                 st.contextWindow = 12000
                 reply(.stats(st))
             case .abort(let a):
+                aborts += 1
+                if abortEndsTurn {
+                    seq += 1
+                    var done = Pirc_V1alpha1_SessionEvent()
+                    done.seq = seq
+                    done.workingChanged.working = false
+                    var doneMsg = Pirc_V1alpha1_SessionMessage()
+                    doneMsg.body = .event(done)
+                    socket.push(routed(doneMsg))
+                    var acc = Pirc_V1alpha1_Accepted()
+                    acc.requestID = a.requestID
+                    reply(.accepted(acc))
+                    break
+                }
                 var e = Pirc_V1alpha1_Error()
                 e.code = .init(rawValue: 8)!
                 e.message = "nichts zu stoppen"

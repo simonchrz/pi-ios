@@ -112,6 +112,39 @@ extension PiClient {
         _ = try await submit(text, images: images, files: files, to: id, delivery: delivery)
     }
 
+    /// Bricht den laufenden Turn ab und schickt den Prompt, sobald pi ruht.
+    /// Anders als `.steer`, das erst nach der laufenden Antwort samt ihren
+    /// Tool-Aufrufen greift, beginnt pi so sofort neu; was die laufende
+    /// Antwort noch geschrieben hätte, geht verloren. Ruht pi nicht binnen
+    /// `limit`, geht nichts raus: ein Prompt hinter einem abgebrochenen
+    /// Turn bliebe sonst womöglich in pis Warteschlange liegen.
+    public func promptInterrupting(_ text: String, images: [PreparedImage] = [], files: [PreparedFile] = [],
+                                   to id: String, limit: Duration = .seconds(10)) async throws {
+        guard state.isReady else { throw PiError.notConnected() }
+        if sessions[id]?.info.working == true {
+            // Schlägt das fehl, war der Turn meist schon vorbei; ob pi
+            // ruht, zeigt erst `working`.
+            try? await abort(id)
+            try await waitUntilIdle(id, limit: limit)
+        }
+        _ = try await submit(text, images: images, files: files, to: id, delivery: .followUp)
+    }
+
+    /// Wartet, bis die Session nicht mehr arbeitet, höchstens `limit`.
+    func waitUntilIdle(_ id: String, limit: Duration) async throws {
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: limit)
+        while sessions[id]?.info.working == true {
+            guard clock.now < deadline else {
+                throw PiError(code: .busy, message: "pi hat den Turn nicht abgebrochen. Nachricht nicht gesendet.")
+            }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        guard sessions[id] != nil else {
+            throw PiError(code: .sessionGone, message: "Die Session gibt es nicht mehr.")
+        }
+    }
+
     /// Prüft und sendet einen Prompt oder merkt ihn vor, wenn keine
     /// Verbindung besteht (oder sie beim Senden abriss). Vorgemerkte gehen
     /// beim Wiederverbinden der Reihe nach raus (`flushOutbox`).

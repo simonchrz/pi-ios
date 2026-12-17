@@ -4,8 +4,9 @@ import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// Eingabe für Prompts. Läuft pi gerade, wird der Prompt nach dem Turn
-/// ausgeführt; über das Menü des Senden-Knopfs unterbricht er stattdessen.
+/// Eingabe für Prompts. Läuft pi gerade, steuert ein Tipp auf Senden den
+/// Turn (wie Enter im pi-Terminal); das Menü des Senden-Knopfs stellt ihn
+/// hinter den Turn oder bricht den Turn ab und sendet sofort.
 struct Composer: View {
     let sessionID: String
     let working: Bool
@@ -66,7 +67,17 @@ struct Composer: View {
     struct Refusal {
         let message: String
         let text: String
-        let delivery: PiClient.Delivery
+        let mode: SendMode
+    }
+
+    /// Wie ein Prompt zu pi geht, wenn gerade ein Turn läuft.
+    enum SendMode {
+        /// Nach dem Turn (und sofort, wenn pi ruht).
+        case followUp
+        /// Nach der laufenden Antwort samt ihren Tool-Aufrufen.
+        case steer
+        /// Den Turn abbrechen und sofort senden.
+        case interrupt
     }
 
     private var suggestions: [SlashCommand] {
@@ -103,7 +114,7 @@ struct Composer: View {
                presenting: refusal) { r in
             // Mit allem, was noch angehängt ist: nichts geht verloren.
             Button("Als Text senden") {
-                sendText(r.text, delivery: r.delivery)
+                sendText(r.text, mode: r.mode)
             }
             Button("OK", role: .cancel) {}
         } message: { r in
@@ -282,7 +293,7 @@ struct Composer: View {
         HStack(alignment: .bottom, spacing: 8) {
             attachMenu
 
-            TextField(working ? "Nachricht für danach…" : "Nachricht an pi…", text: $draft.text, axis: .vertical)
+            TextField(working ? "Zwischenruf an pi…" : "Nachricht an pi…", text: $draft.text, axis: .vertical)
                 .lineLimit(1...8)
                 .focused(focus, equals: .composer)
                 // Großer Text, der in einem Rutsch reingeklebt wird
@@ -314,14 +325,14 @@ struct Composer: View {
                 .accessibilityLabel("Stoppen")
             }
 
-            Button { send(.followUp) } label: {
+            Button { send(working ? .steer : .followUp) } label: {
                 Image(systemName: "arrow.up.circle.fill").font(.system(size: actionIconSize))
             }
             .disabled(!canSend)
             .accessibilityLabel("Senden")
             .contextMenu {
                 if working {
-                    Button("Sofort senden (unterbricht)", systemImage: "bolt") { send(.steer) }
+                    Button("Stoppen und sofort senden", systemImage: "bolt") { send(.interrupt) }
                     Button("Nach dem Turn senden", systemImage: "clock") { send(.followUp) }
                 }
             }
@@ -437,26 +448,26 @@ struct Composer: View {
         await UIImage(data: data)?.byPreparingThumbnail(ofSize: CGSize(width: 192, height: 192))
     }
 
-    private func send(_ delivery: PiClient.Delivery) {
+    private func send(_ mode: SendMode) {
         let decision = ComposerLogic.decide(input: draft.text, hasAttachments: draft.hasAttachments,
                                             chip: draft.chip, remote: sessionCommands, takes: takes)
         switch decision {
         case .nothing:
             return
         case .prompt(let prompt):
-            sendText(prompt, delivery: delivery)
+            sendText(prompt, mode: mode)
         case .command(let action):
             draft.text = ""
             focus.wrappedValue = nil
             onCommand(action)
         case .refuse(let message, let prompt):
-            refusal = Refusal(message: message, text: prompt, delivery: delivery)
+            refusal = Refusal(message: message, text: prompt, mode: mode)
         }
     }
 
     /// Sendet `typed` mit Chip, Bildern und Dateien des Entwurfs. Schlägt das
     /// fehl, kommt alles zurück, ohne inzwischen Eingegebenes zu überschreiben.
-    private func sendText(_ typed: String, delivery: PiClient.Delivery) {
+    private func sendText(_ typed: String, mode: SendMode) {
         let sent = draft.take()
         pastedExpanded = false
         // Ein riesiger Chip geht als Textdatei mit; mit Bildern bleibt ihnen
@@ -475,7 +486,13 @@ struct Composer: View {
                     try ImagePreparer.prepare(originals, limit: limit)
                 }.value
                 let prepared = (plan.chipFile.map { [$0] } ?? []) + sent.files.map(\.prepared)
-                try await client.prompt(outgoing, images: images, files: prepared, to: sessionID, delivery: delivery)
+                switch mode {
+                case .followUp, .steer:
+                    try await client.prompt(outgoing, images: images, files: prepared, to: sessionID,
+                                            delivery: mode == .steer ? .steer : .followUp)
+                case .interrupt:
+                    try await client.promptInterrupting(outgoing, images: images, files: prepared, to: sessionID)
+                }
             } catch {
                 // Selbst geschrieben: kein Einfügen, das in den Chip wandert.
                 if let restored = draft.restore(sent, typed: typed) { programmatic = restored }
