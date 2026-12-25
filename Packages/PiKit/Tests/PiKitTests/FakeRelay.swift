@@ -112,6 +112,21 @@ final class FakeRelay: WebSocketConnector, @unchecked Sendable {
     var historyAfter: [String] = []
     /// limit jedes HistoryRequest.
     var historyLimits: [UInt32] = []
+    private var historyPaused = false
+    private var heldHistory: [(FakeSocket, Pirc_V1alpha1_Frame)] = []
+
+    func pauseHistory() { lock.withLock { historyPaused = true } }
+
+    func releaseHistory() {
+        lock.withLock {
+            historyPaused = false
+            for (socket, frame) in heldHistory { socket.push(frame) }
+            heldHistory = []
+        }
+    }
+
+    var hasHeldHistory: Bool { lock.withLock { !heldHistory.isEmpty } }
+
     /// Nach jedem Prompt den Turn mit WorkingChanged(false) beenden.
     var finishTurns = false
     /// Prompts mit diesem Text lehnt die Session ab (INVALID).
@@ -496,7 +511,8 @@ final class FakeRelay: WebSocketConnector, @unchecked Sendable {
                 hist.seq = seq
                 var reply = Pirc_V1alpha1_SessionMessage()
                 reply.body = .history(hist)
-                socket.push(routed(reply))
+                if historyPaused { heldHistory.append((socket, routed(reply))) }
+                else { socket.push(routed(reply)) }
             case .listModels(let l):
                 var info = Pirc_V1alpha1_ModelInfo()
                 info.model.provider = "ollama"

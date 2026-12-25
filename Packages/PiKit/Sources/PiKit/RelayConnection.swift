@@ -45,6 +45,7 @@ final class RelayConnection {
 
     var onState: (RelayState) -> Void = { _ in }
     var onFrame: (Frame) -> Void = { _ in }
+    var onRouted: (SessionRef, SessionMessage) -> Void = { _, _ in }
     /// Der Login mit Token ist gelungen: das Token ist verbraucht.
     var onRegistered: () -> Void = {}
     /// Wird nach jedem Ping mit der Round-Trip-Zeit zum Relay aufgerufen.
@@ -209,7 +210,17 @@ final class RelayConnection {
                 while true {
                     let data = try await socket.receive()
                     let frame = try Frame(serializedBytes: data)
-                    await self?.deliver(frame)
+                    // Der innere Protobuf kann einen ganzen Verlauf enthalten.
+                    // Im Empfangstask dekodieren, nicht auf dem MainActor.
+                    // Ein einziger Task bewahrt die Reihenfolge aller Frames.
+                    if case .routed(let routed) = frame.body {
+                        guard let message = try? SessionMessage(serializedBytes: routed.payload) else { continue }
+                        try Task.checkCancellation()
+                        await self?.deliver(routed.session, message)
+                    } else {
+                        try Task.checkCancellation()
+                        await self?.deliver(frame)
+                    }
                 }
             }
             // Endet eine der drei Aufgaben (meist mit einem Fehler), ist die
@@ -225,6 +236,10 @@ final class RelayConnection {
 
     private func deliver(_ frame: Frame) {
         onFrame(frame)
+    }
+
+    private func deliver(_ ref: SessionRef, _ message: SessionMessage) {
+        onRouted(ref, message)
     }
 
     private func recordRTT(_ rtt: Duration) {

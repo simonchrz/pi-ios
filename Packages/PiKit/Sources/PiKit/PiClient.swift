@@ -119,7 +119,7 @@ public final class PiClient {
     let historyWrites: AsyncStream<HistoryWrite>.Continuation
 
     enum HistoryWrite: Sendable {
-        case store(Data, session: String)
+        case store(History, session: String)
         case removeAll
     }
     private let deviceLabel: String
@@ -190,7 +190,10 @@ public final class PiClient {
         Task.detached(priority: .utility) {
             for await write in writes {
                 switch write {
-                case .store(let data, let session): historyCache.store(data, session: session)
+                case .store(let history, let session):
+                    if let data: Data = try? history.serializedBytes() {
+                        historyCache.store(data, session: session)
+                    }
                 case .removeAll: historyCache.removeAll()
                 }
             }
@@ -256,6 +259,7 @@ public final class PiClient {
         )
         c.onState = { [weak self] in self?.onState($0) }
         c.onFrame = { [weak self] in self?.onFrame($0) }
+        c.onRouted = { [weak self] ref, message in self?.onRouted(ref, message) }
         c.onRegistered = { [weak self] in self?.tokenUsed() }
         c.onRTT = { [weak self] in self?.relayRTT = $0 }
         connection = c
@@ -343,7 +347,11 @@ public final class PiClient {
             failAllPending("Verbindung zum Relay verloren")
             for c in relayPending.values { c.resume(.failure(.notConnected())) }
             relayPending = [:]
-            for s in sessions.values { s.historyID = nil }
+            for s in sessions.values {
+                s.historyID = nil
+                s.buffered = nil
+                s.chat.loading = false
+            }
         }
     }
 
@@ -388,8 +396,6 @@ public final class PiClient {
             }
             // Das Relay verwirft das Aktivitäts-Handle mit der Session.
             activityHandles[id] = nil
-        case .routed(let r):
-            onRouted(r.session, r.payload)
         case .error(let e):
             // Ein Fehler des Relays zu einem Request (z.B. SESSION_NOT_FOUND bei Routed).
             if !e.requestID.isEmpty, let p = pending.removeValue(forKey: e.requestID) {
@@ -489,6 +495,7 @@ public final class PiClient {
         if s.ref.sessionID != e.session.sessionID {
             // Der Prozess hat die Session gewechselt: der Chat beginnt neu.
             failPending(to: s.ref, "Die Session wurde ersetzt.")
+            s.flushPendingDeltas()
             s.ref = e.session
             s.chat = Chat()
             s.lastSeq = nil

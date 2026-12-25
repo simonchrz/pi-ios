@@ -197,6 +197,29 @@ public struct Chat: Equatable, Sendable {
         loading = false
     }
 
+    /// Lokale Platzhalter werden erst nach dem History-Aufbau vom aktuellen
+    /// Chat übernommen; eine alte Momentaufnahme darf sie nicht wiederbeleben.
+    mutating func removeLocalPendingForHistory() {
+        items.removeAll { $0.entryID == nil && $0.id.hasPrefix("r-") }
+    }
+
+    /// Übernimmt einen abseits des MainActors aufgebauten Verlauf.
+    /// Lokale, noch nicht bestätigte Prompts können sich inzwischen geändert
+    /// haben. Nur diejenigen aus dem JETZIGEN Chat behalten, die der Verlauf
+    /// nicht schon mit derselben request_id bestätigt.
+    mutating func installHistory(_ history: Chat) {
+        let pending = items.filter { $0.entryID == nil && $0.id.hasPrefix("r-") }
+        self = history
+        let confirmed = Set(items.compactMap { item -> String? in
+            guard case .user(_, _, _, let requestID) = item.content else { return nil }
+            return requestID
+        })
+        for item in pending {
+            let requestID = String(item.id.dropFirst(2))
+            if !confirmed.contains(requestID) { upsert(item) }
+        }
+    }
+
     // MARK: - Live
 
     mutating func apply(_ it: ConversationItem) {

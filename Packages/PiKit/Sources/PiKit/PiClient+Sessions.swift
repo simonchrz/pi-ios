@@ -88,55 +88,87 @@ extension PiClient {
     /// nach dem letzten bekannten Eintrag kam.
     private func fetchHistory(_ s: SessionState, older: Bool = false) {
         guard s.historyID == nil else { return }
+        s.flushPendingDeltas()
         if s.buffered == nil { s.buffered = [] }
         let key = s.ref.sessionID
-        // Beim ersten Öffnen den gespeicherten Verlauf zeigen; geholt wird
-        // dann nur, was danach kam.
-        if s.chat.items.isEmpty, s.cachedHistory == nil, !key.isEmpty,
-           let data = historyCache.load(session: key), let cached = try? History(serializedBytes: data) {
-            s.chat.apply(history: cached, after: nil)
-            s.refreshWaiting()
-            s.cachedHistory = cached
-        }
-        s.chat.loading = true
         let requestID = UUID().uuidString
         s.historyID = requestID
-        let after = older ? nil : s.chat.lastEntryID
-        var h = Pirc_V1alpha1_HistoryRequest()
-        h.requestID = requestID
-        h.limit = older ? UInt32(Chat.limit) : Self.historyLimit
-        if let after { h.afterEntryID = after }
+        s.chat.loading = true
+        let cache = historyCache
+        let loadCached = s.chat.items.isEmpty && s.cachedHistory == nil && !key.isEmpty
+
         Task {
+            // Lesen, Dekodieren und das Chat-Modell aufbauen: bei langen
+            // Tool-Logs und Bildern keine Arbeit für den MainActor.
+            if loadCached {
+                let restored = await Task.detached(priority: .userInitiated) { () -> (History, Chat)? in
+                    guard let data = cache.load(session: key),
+                          let cached = try? History(serializedBytes: data) else { return nil }
+                    var chat = Chat()
+                    chat.apply(history: cached, after: nil)
+                    chat.loading = true   // der Abruf beim Relay steht noch aus
+                    return (cached, chat)
+                }.value
+                guard sessions[s.id] === s, s.historyID == requestID else { return }
+                if let (cached, chat) = restored {
+                    s.chat.installHistory(chat)
+                    s.refreshWaiting()
+                    s.cachedHistory = cached
+                }
+            }
+            guard sessions[s.id] === s, s.historyID == requestID else { return }
+            let after = older ? nil : s.chat.lastEntryID
+            var h = Pirc_V1alpha1_HistoryRequest()
+            h.requestID = requestID
+            h.limit = older ? UInt32(Chat.limit) : Self.historyLimit
+            if let after { h.afterEntryID = after }
+
             let reply = await request(s, .historyRequest(h), requestID: requestID)
             guard sessions[s.id] === s, s.historyID == requestID else { return }
-            s.historyID = nil
             guard case .history(let history) = reply.body else {
                 // Beim nächsten Reconnect oder Öffnen erneut; bis dahin bleibt, was da ist.
+                s.historyID = nil
                 s.chat.loading = false
                 s.buffered = nil
+                s.lastSeq = nil
                 return
             }
-            s.chat.apply(history: history, after: after)
+            let base = s.chat
+            let cached = s.cachedHistory
+            let (chat, merged) = await Task.detached(priority: .userInitiated) {
+                var chat = base
+                chat.removeLocalPendingForHistory()
+                chat.apply(history: history, after: after)
+                return (chat, HistoryMerge.merge(cached: cached, reply: history, after: after))
+            }.value
+            // Während des Aufbaus puffern wir weiterhin live eingehende Events.
+            // Reconnect, Sessionwechsel oder ein neuer Abruf entwertet das Ergebnis.
+            guard sessions[s.id] === s, s.historyID == requestID else { return }
+            s.historyID = nil
+            s.chat.installHistory(chat)
             s.refreshWaiting()
             s.lastSeq = history.seq
-            if !key.isEmpty, let merged = HistoryMerge.merge(cached: s.cachedHistory, reply: history, after: after) {
+            if !key.isEmpty, let merged {
                 s.cachedHistory = merged
                 saveHistory(merged, session: key)
             }
             let later = s.buffered ?? []
             s.buffered = nil
-            for ev in later { apply(ev, to: s) }
+            for ev in later {
+                // Eine Lücke oder ein Zweigwechsel kann beim Anwenden einen
+                // weiteren Abruf auslösen; die restlichen Events nun dort puffern.
+                if s.buffered != nil { s.buffered!.append(ev) }
+                else { apply(ev, to: s) }
+            }
         }
     }
 
-    /// Schreibt den Verlauf abseits des Main Threads.
+    /// Die serielle Schreib-Queue kodiert UND schreibt abseits des MainActors.
     private func saveHistory(_ history: History, session key: String) {
-        guard let data: Data = try? history.serializedBytes() else { return }
-        historyWrites.yield(.store(data, session: key))
+        historyWrites.yield(.store(history, session: key))
     }
 
-    func onRouted(_ ref: SessionRef, _ payload: Data) {
-        guard let m = try? SessionMessage(serializedBytes: payload) else { return }
+    func onRouted(_ ref: SessionRef, _ m: SessionMessage) {
         if case .event(let ev) = m.body {
             guard let s = sessions[SessionInfo.viewID(ref)], s.ref.sessionID == ref.sessionID else { return }
             if s.buffered != nil {
