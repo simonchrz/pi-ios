@@ -89,18 +89,7 @@ struct SharedContentLoader: @unchecked Sendable {
 
     /// Eine Datei: über ihre Datei-Repräsentation, mit Namen und MIME-Typ.
     private func file(_ provider: NSItemProvider) async -> SharedItem.File? {
-        let type = provider.registeredContentTypes.first ?? .data
-        let suggested = provider.suggestedName
-        return await withCheckedContinuation { c in
-            _ = provider.loadFileRepresentation(for: type, openInPlace: false) { url, _, _ in
-                guard let url, let data = try? Data(contentsOf: url) else { return c.resume(returning: nil) }
-                let name = suggested.map { name in
-                    url.pathExtension.isEmpty || name.hasSuffix(".\(url.pathExtension)") ? name : "\(name).\(url.pathExtension)"
-                } ?? url.lastPathComponent
-                let mime = type.preferredMIMEType ?? UTType(filenameExtension: url.pathExtension)?.preferredMIMEType
-                    ?? "application/octet-stream"
-                c.resume(returning: SharedItem.File(name: name, mimeType: mime, data: data))
-            }
-        }
+        let type = provider.registeredTypeIdentifiers.first ?? UTType.data.identifier
+        return try? await ItemFile(provider).content(type)
     }
 }

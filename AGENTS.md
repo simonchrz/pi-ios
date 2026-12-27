@@ -37,7 +37,9 @@ Voraussetzungen: Xcode 27.3, iOS 18+. Für `make proto` zusätzlich
   limitiert Framegrößen), Fragebögen beantworten.
 - Tool-Aufrufe im Verlauf als einklappbare Gruppen; lange Nachrichten und
 große eingefügte Texte werden zugeklappt dargestellt.
-- Zwischenablage einfügen (+-Menü) — nimmt Bild, Datei oder Text an; ein
+- Zwischenablage einfügen (+-Menü) — nimmt Bild, Dateien oder Text an, auch
+  Mitschnitte von Charles (`.chlz`, `.chls`, `.chlsj`, HAR); die Art
+  entscheidet `ClipboardKind`, geladen wird mit `ItemFile`. Ein
   Chip, der nicht in einen Frame passt, geht als Textdatei mit.
 - Hintergrund: Arbeitet pi beim Wechsel in den Hintergrund, bleibt die
   Verbindung bis zu 25 s offen; neue Notices (fertig, Fehler, Frage) werden

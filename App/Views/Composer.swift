@@ -33,6 +33,9 @@ struct Composer: View {
     @Environment(PiClient.self) private var client
     @State private var refusal: Refusal?
     @State private var sending = false
+    /// Ob gerade Dateien aus der Zwischenablage laden; vom Mac kopierte
+    /// kommen erst dann herüber. Solange nichts senden, sonst fehlen sie.
+    @State private var pasting = false
     /// Großer Text aus der Zwischenablage steht als zugeklappter Chip
     /// (`draft.chip`) statt im Eingabefeld, damit dieses nicht aufbläht.
     @State private var pastedExpanded = false
@@ -88,7 +91,7 @@ struct Composer: View {
     /// Auch ohne Verbindung: der Prompt wird dann vorgemerkt.
     private var canSend: Bool {
         ComposerLogic.canSend(text: draft.text, attachments: draft.images.count, files: draft.files.count,
-                              chip: draft.chip, sending: sending, ready: client.isPaired)
+                              chip: draft.chip, sending: sending || pasting, ready: client.isPaired)
     }
 
     var body: some View {
@@ -101,6 +104,13 @@ struct Composer: View {
             }
             if !draft.images.isEmpty { thumbnails }
             if !draft.files.isEmpty { fileRows }
+            if pasting {
+                HStack(spacing: 8) {
+                    ProgressView()
+                    Text("Liest die Zwischenablage…").font(.footnote).foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 10)
+            }
             if let chip = draft.chip, !chip.isEmpty { pastedChip(chip) }
             inputRow
         }
@@ -341,16 +351,26 @@ struct Composer: View {
 
     private var imagesUnsupported: Bool { acceptsImages == false }
 
-    /// Fügt, was auch immer in der Zwischenablage liegt ein: ein Bild
-    /// als Anhang, eine Datei-URL als Dateianhang, Text in das Feld.
+    /// Fügt ein, was in der Zwischenablage liegt: Dateien (auch Mitschnitte
+    /// von Charles) als Dateianhang, ein Bild als Anhang, Text in das Feld.
     private func pasteFromClipboard() {
         let board = UIPasteboard.general
-        if !imagesUnsupported, let image = clipboardImage {
-            add(camera: image)
+        let kinds = board.itemProviders.map { provider in
+            (provider, ClipboardKind.of(types: provider.registeredTypeIdentifiers,
+                                        suggestedName: provider.suggestedName,
+                                        acceptsImages: !imagesUnsupported))
+        }
+        let files = kinds.filter { $0.1 == .file }.map { ItemFile($0.0) }
+        if !files.isEmpty {
+            guard acceptsFiles else {
+                onError("Diese Session nimmt keine Dateien an.")
+                return
+            }
+            paste(files)
             return
         }
-        if acceptsFiles, let url = board.url, url.isFileURL {
-            loadFile(url)
+        if !imagesUnsupported, let image = clipboardImage {
+            add(camera: image)
             return
         }
         if let string = board.string {
@@ -365,6 +385,27 @@ struct Composer: View {
             return
         }
         onError("Die Zwischenablage enthält nichts, das man einfügen könnte.")
+    }
+
+    private func paste(_ files: [ItemFile]) {
+        pasting = true
+        Task {
+            defer { pasting = false }
+            for item in files {
+                do {
+                    let file = try await item.load(maxBytes: ComposerLogic.maxFileBytes)
+                    guard draft.addFile(.init(name: file.name, mimeType: file.mimeType, data: file.data)) else {
+                        throw ItemFile.Failure.tooLarge(name: file.name)
+                    }
+                } catch ItemFile.Failure.tooLarge(let name) {
+                    onError(ComposerLogic.tooLargeMessage(name: name))
+                } catch ItemFile.Failure.unreadable(let types) {
+                    onError("Die Datei in der Zwischenablage ließ sich nicht lesen (\(types.joined(separator: ", "))).")
+                } catch {
+                    onError(error.localizedDescription)
+                }
+            }
+        }
     }
 
     /// Ein Bild aus der Zwischenablage, falls dort eines liegt.
@@ -384,7 +425,7 @@ struct Composer: View {
                 .font(.system(size: actionIconSize))
                 .foregroundStyle(imagesUnsupported ? AnyShapeStyle(.secondary) : AnyShapeStyle(.tint))
         }
-        .disabled(draft.roomForImages == 0 || sending)
+        .disabled(draft.roomForImages == 0 || sending || pasting)
         .accessibilityLabel("Anhänge")
     }
 
@@ -416,8 +457,7 @@ struct Composer: View {
     }
 
     private func loadFile(_ url: URL) {
-        // Dateien aus dem Picker brauchen dessen Sicherheitsfreigabe; eine
-        // URL aus der Zwischenablage hat keine, dann liefert der Aufruf false.
+        // Dateien aus dem Picker brauchen dessen Sicherheitsfreigabe.
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         // Erst die Größe, dann lesen: eine riesige Datei gar nicht erst laden.
@@ -427,7 +467,7 @@ struct Composer: View {
         }
         do {
             let data = try Data(contentsOf: url)
-            let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/octet-stream"
+            let mime = FileMime.type(forExtension: url.pathExtension)
             guard draft.addFile(.init(name: url.lastPathComponent, mimeType: mime, data: data)) else {
                 onError(ComposerLogic.tooLargeMessage(name: url.lastPathComponent))
                 return
